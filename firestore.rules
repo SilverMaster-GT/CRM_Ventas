@@ -1,0 +1,90 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isAdministrator() {
+      return signedIn() && request.auth.uid == 'V6lZnrVYS1VBjLvqG1Xybp7yJng2';
+    }
+
+    function canViewCatalog(catalogId) {
+      let catalogPath = /databases/$(database)/documents/catalogs/$(catalogId);
+      return signedIn()
+        && exists(catalogPath)
+        && (
+          get(catalogPath).data.isGeneral == true
+          || get(catalogPath).data.ownerUid == request.auth.uid
+          || request.auth.uid in get(catalogPath).data.coOwnerUids
+        );
+    }
+
+    function canEditCatalog(catalogId) {
+      return canViewCatalog(catalogId);
+    }
+
+    match /catalogs/{catalogId} {
+      allow get, list: if signedIn()
+        && (
+          resource.data.isGeneral == true
+          || resource.data.ownerUid == request.auth.uid
+          || request.auth.uid in resource.data.coOwnerUids
+        );
+
+      allow create: if signedIn()
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.ownerEmail == request.auth.token.email
+        && request.resource.data.coOwnerUids is list
+        && request.resource.data.coOwnerEmails is list
+        && request.resource.data.coOwnerUids.size() == 0
+        && request.resource.data.coOwnerEmails.size() == 0
+        && request.resource.data.isGeneral is bool;
+
+      allow update: if canEditCatalog(catalogId)
+        && resource.data.ownerUid == request.resource.data.ownerUid
+        && (
+          !request.resource.data.diff(resource.data).affectedKeys()
+            .hasAny(['ownerUid', 'coOwnerUids', 'coOwnerEmails', 'isGeneral'])
+          || resource.data.ownerUid == request.auth.uid
+        );
+
+      allow delete: if signedIn() && resource.data.ownerUid == request.auth.uid;
+
+      match /products/{productId} {
+        allow read: if canViewCatalog(catalogId);
+        allow create, update: if canEditCatalog(catalogId)
+          && request.resource.data.saleType in ['stock', 'unique']
+          && request.resource.data.stockQuantity is int
+          && request.resource.data.stockQuantity >= 0
+          && request.resource.data.available == (request.resource.data.stockQuantity > 0)
+          && (
+            request.resource.data.saleType == 'stock'
+            || request.resource.data.stockQuantity <= 1
+          );
+        allow delete: if canEditCatalog(catalogId);
+      }
+    }
+
+    match /userDirectory/{entryId} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if signedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.auth.token.email_verified == true
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.email is string;
+      allow update, delete: if false;
+    }
+
+    match /appSettings/catalogPreview {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create, update: if isAdministrator()
+        && request.resource.data.baseUrl is string
+        && request.resource.data.baseUrl.matches('^https://.+')
+        && request.resource.data.updatedBy == request.auth.uid;
+      allow delete: if false;
+    }
+  }
+}

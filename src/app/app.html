@@ -1,0 +1,433 @@
+@if (loading()) {
+  <main class="loading-screen">
+    <span class="brand-mark">cb</span>
+    <span class="loading-pulse">Conectando con Firebase…</span>
+  </main>
+} @else if (!currentUser()) {
+  <main class="login-page">
+    <section class="login-card">
+      <a class="brand login-brand" href="#" aria-label="Café de Barrio, inicio">
+        <span class="brand-mark">cb</span>
+        <span class="brand-name">café de barrio</span>
+      </a>
+      <div class="login-copy">
+        <span class="eyebrow">ESPACIO DE TRABAJO</span>
+        <h1>{{ isRegistering ? 'Crea tu cuenta.' : 'Qué gusto volver a verte.' }}</h1>
+        <p>{{ isRegistering ? 'Regístrate gratis para crear y compartir tus catálogos.' : 'Inicia sesión para administrar tus catálogos de ventas.' }}</p>
+      </div>
+      @if (error()) {
+        <div class="alert error-alert" role="alert">{{ error() }}</div>
+      }
+      @if (notice()) {
+        <div class="alert success-alert" role="status">{{ notice() }}</div>
+      }
+      <form class="login-form" (ngSubmit)="submitAuth()">
+        <label for="login-email">Correo electrónico</label>
+        <input
+          id="login-email"
+          name="email"
+          type="email"
+          autocomplete="username"
+          placeholder="tu@cafedebarrio.mx"
+          [(ngModel)]="email"
+          required
+        />
+        <label for="login-password">Contraseña</label>
+        <input
+          id="login-password"
+          name="password"
+          type="password"
+          [autocomplete]="isRegistering ? 'new-password' : 'current-password'"
+          [placeholder]="isRegistering ? 'Crea una contraseña (mín. 6 caracteres)' : 'Ingresa tu contraseña'"
+          minlength="6"
+          [(ngModel)]="password"
+          required
+        />
+        <button class="button button-primary login-submit" type="submit" [disabled]="saving()">
+          {{ saving() ? 'Un momento…' : isRegistering ? 'Crear cuenta' : 'Iniciar sesión' }}
+          <span aria-hidden="true">→</span>
+        </button>
+      </form>
+      <p class="login-footnote">
+        {{ isRegistering ? 'Al registrarte podrás crear catálogos privados o generales.' : 'Acceso seguro a tu espacio de trabajo.' }}
+        <button class="text-button" type="button" (click)="isRegistering = !isRegistering; error.set('')">
+          {{ isRegistering ? 'Ya tengo una cuenta' : 'Crear una cuenta' }}
+        </button>
+      </p>
+    </section>
+    <aside class="login-image">
+      <div class="login-image-overlay"></div>
+      <div class="login-image-caption">
+        <span class="eyebrow">HECHO CON CALMA, SERVIDO CON AMOR</span>
+        <p>Un buen café siempre<br />encuentra su momento.</p>
+      </div>
+    </aside>
+  </main>
+} @else {
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand sidebar-brand" href="#" aria-label="Café de Barrio">
+        <span class="brand-mark">cb</span>
+        <span class="brand-name">café de barrio</span>
+      </a>
+      <div class="workspace-label">TUS CATÁLOGOS</div>
+      <nav class="main-nav" aria-label="Navegación principal">
+        @for (item of catalogs(); track trackCatalog($index, item)) {
+          <button class="nav-link catalog-nav-link" [class.active]="item.id === catalog()?.id" type="button" (click)="selectCatalog(item)">
+            <span class="nav-icon">▦</span>
+            <span class="catalog-nav-name">{{ item.name }}</span>
+            @if (item.isGeneral) { <span class="general-dot" title="Catálogo general">G</span> }
+            @if (item.ownerUid !== currentUser()?.uid) { <span class="shared-dot" title="Compartido">↗</span> }
+          </button>
+        }
+        <button class="nav-link create-catalog-link" type="button" (click)="openNewCatalog()">
+          <span class="nav-icon">+</span><span>Crear catálogo</span>
+        </button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="sidebar-help">
+          <span class="help-icon">✳</span>
+          <p>Tu catálogo, listo<br />para crecer.</p>
+          <span class="help-decoration">✦</span>
+        </div>
+        <button class="account-button" type="button" (click)="signOut()">
+          <span class="avatar">{{ currentUser()?.email?.charAt(0)?.toUpperCase() }}</span>
+          <span class="account-details">
+            <strong>{{ currentUser()?.email }}</strong>
+            <small>Cerrar sesión</small>
+          </span>
+          <span class="account-exit" aria-hidden="true">↗</span>
+        </button>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <header class="topbar">
+        <div class="breadcrumb"><span>Tu espacio</span><span class="crumb-divider">/</span><strong>{{ catalog()?.name ?? 'Catálogos' }}</strong></div>
+        <div class="topbar-actions">
+          <span class="today-label">Panel de ventas</span>
+          @if (isAdministrator()) {
+            <button class="button button-outline settings-button" type="button" (click)="openAppSettings()">Configuración del catálogo</button>
+          }
+          <span class="topbar-avatar">{{ currentUser()?.email?.charAt(0)?.toUpperCase() }}</span>
+        </div>
+      </header>
+
+      <div class="page-content">
+        @if (error()) {
+          <div class="alert error-alert page-alert" role="alert">
+            <span>{{ error() }}</span>
+            <button type="button" aria-label="Cerrar aviso" (click)="error.set('')">×</button>
+          </div>
+        }
+        @if (notice()) {
+          <div class="toast" role="status"><span>✓</span>{{ notice() }}</div>
+        }
+
+        <section class="welcome-row">
+          <div>
+            <div class="eyebrow page-eyebrow">TU NEGOCIO, EN ORDEN</div>
+            <h1>Tu catálogo<span class="title-period">.</span></h1>
+            <p class="welcome-description">Administra tus productos y mantén tu tienda al día.</p>
+          </div>
+          <div class="welcome-actions">
+            <button class="button button-outline" type="button" (click)="openNewCatalog()"><span class="plus">+</span> Crear catálogo</button>
+            @if (catalog() && canEditCatalog()) {
+              <button class="button button-primary add-product-top" type="button" (click)="openNewProduct()">
+                <span class="plus">+</span> Agregar producto
+              </button>
+            }
+          </div>
+        </section>
+
+        @if (catalog(); as currentCatalog) {
+          <section class="catalog-banner" aria-label="Información del catálogo">
+            <div class="catalog-cover" [style.backgroundImage]="'url(' + currentCatalog.coverImageUrl + ')'"></div>
+            <div class="catalog-shade"></div>
+            <div class="catalog-banner-content">
+              <span class="catalog-kicker"><span class="sparkle">✳</span> TU MARCA</span>
+              <h2>{{ currentCatalog.name }}</h2>
+              <p>{{ currentCatalog.description }}</p>
+              <div class="catalog-meta">
+                <span class="publish-status" [class.unpublished]="!currentCatalog.published">
+                  <span></span>{{ currentCatalog.published ? 'Publicado' : 'Borrador' }}
+                </span>
+                <span class="meta-separator">·</span>
+                <span>Propietario: {{ currentCatalog.ownerEmail || 'Tú' }}</span>
+                <span class="meta-separator">·</span>
+                <span>{{ products().length }} productos</span>
+              </div>
+            </div>
+            <div class="catalog-actions">
+              @if (isCatalogOwner()) {
+                <button class="button button-light" type="button" (click)="openShareEditor()"><span aria-hidden="true">♧</span> Compartir propiedad</button>
+              }
+              @if (canEditCatalog()) {
+                <button class="button button-light edit-catalog-button" type="button" (click)="openCatalogEditor()">
+                  <span aria-hidden="true">✎</span> Editar catálogo
+                </button>
+              }
+            </div>
+            <span class="banner-decoration decoration-one">✳</span>
+            <span class="banner-decoration decoration-two">✦</span>
+          </section>
+        }
+
+        @if (!catalog()) {
+          <div class="empty-state catalog-empty-state">
+            <span class="empty-icon">▦</span>
+            <h3>Aún no tienes catálogos</h3>
+            <p>Crea uno privado para tu equipo o uno general para compartirlo con todos los usuarios del CRM.</p>
+            <button class="button button-primary" type="button" (click)="openNewCatalog()">Crear mi primer catálogo</button>
+          </div>
+        } @else {
+        <section class="stats-grid" aria-label="Resumen del catálogo">
+          <article class="stat-card">
+            <div class="stat-icon icon-lilac">▤</div>
+            <div class="stat-copy"><span>Productos totales</span><strong>{{ products().length }}</strong></div>
+            <span class="stat-note">en tu catálogo</span>
+          </article>
+          <article class="stat-card">
+            <div class="stat-icon icon-green">↗</div>
+            <div class="stat-copy"><span>Disponibles</span><strong>{{ availableCount }}</strong></div>
+            <span class="stat-note stat-positive">listos para vender</span>
+          </article>
+          <article class="stat-card">
+            <div class="stat-icon icon-peach">$</div>
+            <div class="stat-copy"><span>Valor del inventario</span><strong>{{ formatPrice(inventoryValue) }}</strong></div>
+            <span class="stat-note">unidades disponibles</span>
+          </article>
+        </section>
+
+        <section class="products-section" id="productos">
+          <div class="section-heading">
+            <div>
+              <span class="eyebrow section-eyebrow">LO QUE OFRECES</span>
+              <h2>Tus productos <span class="product-count">{{ products().length }}</span></h2>
+            </div>
+            @if (canEditCatalog()) {
+              <button class="button button-outline" type="button" (click)="openNewProduct()">
+                <span class="plus">+</span> Nuevo producto
+              </button>
+            }
+          </div>
+
+          <div class="product-toolbar">
+            <label class="search-box">
+              <span aria-hidden="true">⌕</span>
+              <input
+                type="search"
+                aria-label="Buscar productos"
+                placeholder="Buscar un producto..."
+                [ngModel]="searchTerm()"
+                (ngModelChange)="searchTerm.set($event)"
+              />
+              <kbd>⌘ K</kbd>
+            </label>
+            <label class="filter-select">
+              <span class="filter-icon" aria-hidden="true">☷</span>
+              <select
+                aria-label="Filtrar por disponibilidad"
+                [ngModel]="statusFilter()"
+                (ngModelChange)="statusFilter.set($event)"
+              >
+                <option value="all">Todos los productos</option>
+                <option value="available">Disponibles</option>
+                <option value="unavailable">Agotados</option>
+              </select>
+              <span class="select-chevron" aria-hidden="true">⌄</span>
+            </label>
+          </div>
+
+          @if (filteredProducts.length) {
+            <div class="product-grid">
+              @for (product of filteredProducts; track trackProduct($index, product)) {
+                <article class="product-card">
+                  <div class="product-image-wrap">
+                    <img [src]="product.imageUrl" [alt]="product.name" loading="lazy" />
+                    <span class="availability-badge" [class.out-of-stock]="!product.available">
+                      <span></span>{{ product.available ? 'Disponible' : 'Agotado' }}
+                    </span>
+                    @if (canEditCatalog()) { <button
+                      class="product-menu"
+                      type="button"
+                      [attr.aria-label]="'Editar ' + product.name"
+                      (click)="openProductEditor(product)"
+                    >···</button> }
+                  </div>
+                  <div class="product-info">
+                    <div class="product-title-row">
+                      <h3>{{ product.name }}</h3>
+                      <strong>{{ formatPrice(product.price, product.currency) }}</strong>
+                    </div>
+                    <p>{{ product.description }}</p>
+                    <span class="sale-type-label">
+                      {{ product.saleType === 'unique' ? 'Pieza única' : 'Por stock · ' + product.stockQuantity + (product.stockQuantity === 1 ? ' unidad' : ' unidades') }}
+                    </span>
+                    <div class="product-footer">
+                      <span class="product-reference">CB-{{ product.id.slice(0, 5).toUpperCase() }}</span>
+                      <div class="product-actions">
+                        @if (canEditCatalog()) {
+                          <button type="button" (click)="openProductEditor(product)">Editar</button>
+                          <span></span>
+                          <button class="delete-action" type="button" (click)="deleteProduct(product)">Eliminar</button>
+                          <span></span>
+                        }
+                        <a class="preview-action" [href]="productPreviewUrl(product)" target="_blank" rel="noopener noreferrer">Vista previa ↗</a>
+                      </div>
+                    </div>
+                  </div>
+                </article>
+              }
+            </div>
+          } @else {
+            <div class="empty-state">
+              <span class="empty-icon">⌕</span>
+              <h3>No encontramos productos</h3>
+              <p>Prueba con otra búsqueda o cambia el filtro de disponibilidad.</p>
+              @if (!products().length && canEditCatalog()) {
+                <button class="button button-primary" type="button" (click)="openNewProduct()">Agregar primer producto</button>
+              }
+            </div>
+          }
+          <footer class="page-footer">
+            <span>Mostrando {{ filteredProducts.length }} de {{ products().length }} productos</span>
+            <span>Hecho con <span class="footer-heart">♥</span> para Café de Barrio</span>
+          </footer>
+        </section>
+        }
+      </div>
+    </main>
+  </div>
+}
+
+@if (catalogEditorOpen()) {
+  <div class="modal-backdrop" (click)="catalogEditorOpen.set(false)">
+    <section class="editor-modal" role="dialog" aria-modal="true" aria-labelledby="catalog-modal-title" (click)="$event.stopPropagation()">
+      <div class="modal-header">
+        <div><span class="eyebrow">IDENTIDAD DE MARCA</span><h2 id="catalog-modal-title">{{ editingCatalogId ? 'Editar catálogo' : 'Crear catálogo' }}</h2></div>
+        <button class="modal-close" type="button" aria-label="Cerrar" (click)="catalogEditorOpen.set(false)">×</button>
+      </div>
+      @if (error()) { <div class="alert error-alert" role="alert">{{ error() }}</div> }
+      <form (ngSubmit)="saveCatalog()">
+        <label for="catalog-name">Nombre del catálogo</label>
+        <input id="catalog-name" name="catalogName" [(ngModel)]="catalogDraft.name" required />
+        <label for="catalog-description">Descripción</label>
+        <textarea id="catalog-description" name="catalogDescription" rows="3" [(ngModel)]="catalogDraft.description" required></textarea>
+        <label for="catalog-cover">Imagen de portada (URL)</label>
+        <input id="catalog-cover" name="catalogCover" type="url" [(ngModel)]="catalogDraft.coverImageUrl" required />
+        <label class="toggle-row" for="catalog-published">
+          <span><strong>Catálogo publicado</strong><small>Visible para tus clientes</small></span>
+          <input id="catalog-published" name="catalogPublished" type="checkbox" [(ngModel)]="catalogDraft.published" />
+        </label>
+        <label class="toggle-row" for="catalog-general">
+          <span><strong>Catálogo general</strong><small>Todos los usuarios registrados podrán editarlo</small></span>
+          <input id="catalog-general" name="catalogGeneral" type="checkbox" [(ngModel)]="catalogDraft.isGeneral" [disabled]="editingCatalogId !== null && !isCatalogOwner()" />
+        </label>
+        <div class="modal-actions">
+          <button class="button button-quiet" type="button" (click)="catalogEditorOpen.set(false)">Cancelar</button>
+          <button class="button button-primary" type="submit" [disabled]="saving()">{{ saving() ? 'Guardando…' : editingCatalogId ? 'Guardar cambios' : 'Crear catálogo' }}</button>
+        </div>
+      </form>
+    </section>
+  </div>
+}
+
+@if (productEditorOpen()) {
+  <div class="modal-backdrop" (click)="productEditorOpen.set(false)">
+    <section class="editor-modal" role="dialog" aria-modal="true" aria-labelledby="product-modal-title" (click)="$event.stopPropagation()">
+      <div class="modal-header">
+        <div><span class="eyebrow">INVENTARIO</span><h2 id="product-modal-title">{{ editingProductId ? 'Editar producto' : 'Nuevo producto' }}</h2></div>
+        <button class="modal-close" type="button" aria-label="Cerrar" (click)="productEditorOpen.set(false)">×</button>
+      </div>
+      @if (error()) { <div class="alert error-alert" role="alert">{{ error() }}</div> }
+      <form (ngSubmit)="saveProduct()">
+        <label for="product-name">Nombre del producto</label>
+        <input id="product-name" name="productName" placeholder="Ej. Café de origen" [(ngModel)]="productDraft.name" required />
+        <label for="product-description">Descripción</label>
+        <textarea id="product-description" name="productDescription" rows="3" placeholder="Cuéntale a tus clientes qué lo hace especial" [(ngModel)]="productDraft.description" required></textarea>
+        <div class="form-row">
+          <div><label for="product-price">Precio</label><input id="product-price" name="productPrice" type="number" min="0.01" step="0.01" [(ngModel)]="productDraft.price" required /></div>
+          <div><label for="product-currency">Moneda</label><select id="product-currency" name="productCurrency" [(ngModel)]="productDraft.currency"><option value="MXN">MXN · Peso mexicano</option><option value="USD">USD · Dólar</option></select></div>
+        </div>
+        <label for="product-sale-type">Modalidad de venta</label>
+        <select id="product-sale-type" name="productSaleType" [ngModel]="productDraft.saleType" (ngModelChange)="setProductSaleType($event)">
+          <option value="stock">Venta por stock</option>
+          <option value="unique">Venta única · pieza irrepetible</option>
+        </select>
+        @if (productDraft.saleType === 'stock') {
+          <label for="product-stock">Unidades en existencia</label>
+          <input id="product-stock" name="productStock" type="number" min="0" step="1" [(ngModel)]="productDraft.stockQuantity" required />
+        } @else {
+          <label class="toggle-row" for="product-unique-available">
+            <span><strong>Pieza única disponible</strong><small>Solo existe una unidad de este producto</small></span>
+            <input id="product-unique-available" name="productUniqueAvailable" type="checkbox" [ngModel]="productDraft.stockQuantity > 0" (ngModelChange)="setUniqueAvailability($event)" />
+          </label>
+        }
+        <label for="product-image">Imagen del producto (URL)</label>
+        <input id="product-image" name="productImage" type="url" placeholder="https://..." [(ngModel)]="productDraft.imageUrl" required />
+        <div class="modal-actions">
+          <button class="button button-quiet" type="button" (click)="productEditorOpen.set(false)">Cancelar</button>
+          <button class="button button-primary" type="submit" [disabled]="saving()">{{ saving() ? 'Guardando…' : 'Guardar producto' }}</button>
+        </div>
+      </form>
+    </section>
+  </div>
+}
+
+@if (shareEditorOpen() && catalog(); as sharedCatalog) {
+  <div class="modal-backdrop" (click)="shareEditorOpen.set(false)">
+    <section class="editor-modal" role="dialog" aria-modal="true" aria-labelledby="share-modal-title" (click)="$event.stopPropagation()">
+      <div class="modal-header">
+        <div><span class="eyebrow">ACCESO COMPARTIDO</span><h2 id="share-modal-title">Compartir propiedad</h2></div>
+        <button class="modal-close" type="button" aria-label="Cerrar" (click)="shareEditorOpen.set(false)">×</button>
+      </div>
+      @if (error()) { <div class="alert error-alert" role="alert">{{ error() }}</div> }
+      <p class="share-description">Agrega a otro usuario registrado como propietario compartido. Podrá editar este catálogo y sus productos.</p>
+      <form (ngSubmit)="shareCatalog()">
+        <label for="share-email">Correo de la cuenta</label>
+        <input id="share-email" name="shareEmail" type="email" placeholder="colaborador@ejemplo.com" [(ngModel)]="shareEmail" required />
+        <button class="button button-primary share-submit" type="submit" [disabled]="saving()">{{ saving() ? 'Compartiendo…' : 'Agregar propietario' }}</button>
+      </form>
+      <div class="collaborator-list">
+        <h3>Propietarios compartidos</h3>
+        @if (sharedCatalog.coOwnerEmails.length) {
+          @for (collaboratorEmail of sharedCatalog.coOwnerEmails; track collaboratorEmail; let index = $index) {
+            <div class="collaborator-row">
+              <span class="avatar">{{ collaboratorEmail.charAt(0).toUpperCase() }}</span>
+              <span>{{ collaboratorEmail }}</span>
+              <button type="button" (click)="removeCoOwner(sharedCatalog.coOwnerUids[index], collaboratorEmail)" [disabled]="saving()">Quitar</button>
+            </div>
+          }
+
+          @if (appSettingsEditorOpen()) {
+            <div class="modal-backdrop" (click)="appSettingsEditorOpen.set(false)">
+              <section class="editor-modal" role="dialog" aria-modal="true" aria-labelledby="preview-settings-title" (click)="$event.stopPropagation()">
+                <div class="modal-header">
+                  <div><span class="eyebrow">ADMINISTRACIÓN</span><h2 id="preview-settings-title">App de catálogo</h2></div>
+                  <button class="modal-close" type="button" aria-label="Cerrar" (click)="appSettingsEditorOpen.set(false)">×</button>
+                </div>
+                @if (error()) { <div class="alert error-alert" role="alert">{{ error() }}</div> }
+                <p class="share-description">Esta URL se usará como destino para la vista previa de cada producto. La app añadirá el ID del catálogo y del producto como parámetros.</p>
+                <form (ngSubmit)="saveAppSettings()">
+                  <label for="catalog-preview-url">URL base de la app de catálogo</label>
+                  <input id="catalog-preview-url" name="catalogPreviewUrl" type="url" [(ngModel)]="previewUrlDraft" placeholder="https://catalogoventas.web.app/catalogo/producto" required />
+                  <p class="url-example">Ejemplo: <code>{{ previewUrlDraft }}?catalogId=…&amp;productId=…</code></p>
+                  <div class="modal-actions">
+                    <button class="button button-quiet" type="button" (click)="appSettingsEditorOpen.set(false)">Cancelar</button>
+                    <button class="button button-primary" type="submit" [disabled]="saving()">{{ saving() ? 'Guardando…' : 'Guardar URL' }}</button>
+                  </div>
+                </form>
+              </section>
+            </div>
+          }
+        } @else {
+          <p class="no-collaborators">Todavía no compartes este catálogo.</p>
+        }
+      </div>
+      <div class="modal-actions">
+        <button class="button button-quiet" type="button" (click)="shareEditorOpen.set(false)">Listo</button>
+      </div>
+    </section>
+  </div>
+}
