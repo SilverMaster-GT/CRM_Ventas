@@ -1,7 +1,13 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { User } from 'firebase/auth';
 import { App } from './app';
-import { Catalog, Product, buildPreviewUrl, normalizeProduct } from './catalog.models';
+import {
+  Catalog,
+  Product,
+  buildPreviewUrl,
+  catalogDocumentId,
+  normalizeProduct,
+} from './catalog.models';
 import { CatalogService } from './catalog.service';
 
 const ADMIN_UID = 'V6lZnrVYS1VBjLvqG1Xybp7yJng2';
@@ -14,6 +20,7 @@ const testUser = {
 const initialCatalog: Catalog = {
   id: 'coffee',
   name: 'Café de Barrio',
+  slogan: 'Tu ritual de cada día.',
   description: 'Café de especialidad.',
   coverImageUrl: 'https://example.com/cover.jpg',
   published: true,
@@ -61,7 +68,7 @@ describe('App', () => {
       ) => {
         const catalog: Catalog = {
           ...draft,
-          id: 'seasonal',
+          id: catalogDocumentId(draft.name),
           ownerUid: ADMIN_UID,
           ownerEmail: 'admin@example.com',
           coOwnerUids: [],
@@ -93,6 +100,9 @@ describe('App', () => {
 
     expect(compiled.querySelector('h1')?.textContent).toContain('Tu catálogo');
     expect(compiled.querySelectorAll('.product-card').length).toBe(1);
+    expect(compiled.querySelector('.catalog-nav-link')?.getAttribute('aria-label')).toBe(
+      'Café de Barrio',
+    );
     expect(compiled.querySelector('.settings-button')?.textContent).toContain('Configuración');
     expect(compiled.querySelector('.preview-action')?.getAttribute('href')).toContain(
       'productId=cafe-de-origen',
@@ -116,13 +126,35 @@ describe('App', () => {
     const app = fixture.componentInstance;
     app.openNewCatalog();
     app.catalogDraft.name = 'Temporada';
+    app.catalogDraft.slogan = 'Una colección para disfrutar';
     app.catalogDraft.description = 'Colección de temporada';
     app.catalogDraft.coverImageUrl = 'https://example.com/season.jpg';
     await app.saveCatalog();
 
     expect(app.catalogs().map((catalog) => catalog.name)).toContain('Temporada');
     expect(app.catalog()?.name).toBe('Temporada');
+    expect(app.catalog()?.slogan).toBe('Una colección para disfrutar');
+    expect(app.catalog()?.id).toBe('temporada');
     expect(app.products()).toEqual([]);
+  });
+
+  it('should convert catalog names to stable Firestore document IDs', () => {
+    expect(catalogDocumentId('Café de Barrio')).toBe('cafe-de-barrio');
+    expect(catalogDocumentId('Colección / Verano')).toBe('coleccion-verano');
+  });
+
+  it('should request uploaded image files instead of image URLs', async () => {
+    const fixture = TestBed.createComponent(App);
+    await loadDashboard(fixture);
+    fixture.componentInstance.openNewCatalog();
+    fixture.detectChanges();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.querySelector('#catalog-slogan')).not.toBeNull();
+    expect(compiled.querySelector('#catalog-cover')?.getAttribute('type')).toBe('file');
+    expect(compiled.querySelector('#catalog-cover')?.getAttribute('accept')).toBe('image/*');
+    expect(compiled.querySelector('input[type="url"]')).toBeNull();
+    expect(compiled.querySelector('.modal-actions button[type="submit"]')?.hasAttribute('disabled')).toBe(true);
   });
 
   it('should cap unique items at one and normalize stock quantities', () => {
@@ -146,11 +178,22 @@ describe('App', () => {
     await loadDashboard(fixture);
     const app = fixture.componentInstance;
     app.openAppSettings();
+    fixture.detectChanges();
     app.previewUrlDraft = 'https://catalogoventas.web.app/catalogo/producto';
     await app.saveAppSettings();
 
     expect(app.previewBaseUrl()).toBe('https://catalogoventas.web.app/catalogo/producto');
     expect(app.appSettingsEditorOpen()).toBe(false);
+  });
+
+  it('should render admin settings outside the share dialog', async () => {
+    const fixture = TestBed.createComponent(App);
+    await loadDashboard(fixture);
+    fixture.componentInstance.openAppSettings();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('#catalog-preview-url')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('#share-email')).toBeNull();
   });
 });
 

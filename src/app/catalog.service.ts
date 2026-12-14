@@ -25,12 +25,14 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { getApp, getApps, initializeApp } from 'firebase/app';
+import { FirebaseError, getApp, getApps, initializeApp } from 'firebase/app';
 import { environment } from '../environments/environment';
+import { ImageStorageService } from './image-storage.service';
 import {
   Catalog,
   Product,
   buildPreviewUrl,
+  catalogDocumentId,
   normalizeProduct,
 } from './catalog.models';
 
@@ -49,7 +51,7 @@ export class CatalogService {
   readonly administratorUid = environment.administratorUid;
   readonly defaultCatalogPreviewUrl = environment.catalogPreviewDefaultUrl;
 
-  constructor() {
+  constructor(private readonly imageStorage: ImageStorageService) {
     const requiredConfig = [
       environment.firebase.apiKey,
       environment.firebase.authDomain,
@@ -132,26 +134,65 @@ export class CatalogService {
 
   async createCatalog(
     catalog: Omit<Catalog, 'id' | 'ownerUid' | 'ownerEmail' | 'coOwnerUids' | 'coOwnerEmails'>,
+    coverImage?: File,
   ): Promise<Catalog> {
     const user = this.requireUser();
-    const catalogRef = doc(collection(this.firestore, 'catalogs'));
+    const catalogId = catalogDocumentId(catalog.name);
+    const existingCatalogs = await this.loadCatalogs();
+    if (existingCatalogs.some((item) => item.id === catalogId)) {
+      throw new Error(
+        `Ya tienes un catálogo con el identificador "${catalogId}". Elige otro nombre para que su dirección sea única.`,
+      );
+    }
+
+    const catalogRef = doc(this.firestore, 'catalogs', catalogId);
+    const coverImageUrl = coverImage
+      ? await this.uploadImage(
+          coverImage,
+          `${user.uid}/catalogs/${catalogId}/cover`,
+        )
+      : catalog.coverImageUrl;
+    if (!coverImageUrl) throw new Error('Selecciona una imagen de portada para el catálogo.');
     const newCatalog: Catalog = {
       ...catalog,
-      id: catalogRef.id,
+      coverImageUrl,
+      id: catalogId,
       ownerUid: user.uid,
       ownerEmail: user.email ?? '',
       coOwnerUids: [],
       coOwnerEmails: [],
     };
-    await setDoc(catalogRef, this.catalogData(newCatalog));
+    try {
+      await setDoc(catalogRef, this.catalogData(newCatalog));
+    } catch (error: unknown) {
+      if (error instanceof FirebaseError && error.code === 'permission-denied') {
+        throw new Error(
+          `No se pudo crear "${catalogId}". Ese identificador puede pertenecer a otro catálogo; elige otro nombre o revisa las reglas de Firestore.`,
+        );
+      }
+      throw error;
+    }
     return newCatalog;
   }
 
-  async saveCatalog(catalog: Catalog): Promise<void> {
+  async saveCatalog(catalog: Catalog, coverImage?: File): Promise<Catalog> {
+    const updatedCatalog = coverImage
+      ? {
+          ...catalog,
+          coverImageUrl: await this.uploadImage(
+            coverImage,
+            `${this.requireUser().uid}/catalogs/${catalog.id}/cover`,
+          ),
+        }
+      : catalog;
+    if (!updatedCatalog.coverImageUrl) {
+      throw new Error('Selecciona una imagen de portada para el catálogo.');
+    }
     await updateDoc(
       doc(this.firestore, 'catalogs', catalog.id),
-      this.catalogData(catalog),
+      this.catalogData(updatedCatalog),
     );
+    return updatedCatalog;
   }
 
   async shareCatalog(catalog: Catalog, email: string): Promise<Catalog> {
@@ -196,13 +237,30 @@ export class CatalogService {
     };
   }
 
-  async saveProduct(catalogId: string, product: Product): Promise<void> {
-    const normalizedProduct = normalizeProduct(product);
+  async saveProduct(
+    catalogId: string,
+    product: Product,
+    imageFile?: File,
+  ): Promise<Product> {
+    const user = this.requireUser();
+    const normalizedProduct = normalizeProduct({
+      ...product,
+      imageUrl: imageFile
+        ? await this.uploadImage(
+            imageFile,
+            `${user.uid}/catalogs/${catalogId}/products/${product.id}`,
+          )
+        : product.imageUrl,
+    });
+    if (!normalizedProduct.imageUrl) {
+      throw new Error('Selecciona una imagen para el producto.');
+    }
     const { id, ...data } = normalizedProduct;
     await setDoc(
       doc(this.firestore, 'catalogs', catalogId, 'products', id),
       data,
     );
+    return normalizedProduct;
   }
 
   async removeProduct(catalogId: string, productId: string): Promise<void> {
@@ -252,6 +310,7 @@ export class CatalogService {
     return {
       id,
       name: String(data['name'] ?? ''),
+      slogan: String(data['slogan'] ?? ''),
       description: String(data['description'] ?? ''),
       coverImageUrl: String(data['coverImageUrl'] ?? ''),
       published: data['published'] === true,
@@ -310,5 +369,11 @@ export class CatalogService {
     const bytes = new TextEncoder().encode(email);
     const hash = await crypto.subtle.digest('SHA-256', bytes);
     return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  }
+
+  private async uploadImage(file: File, path: string): Promise<string> {
+    const user = this.requireUser();
+    const idToken = await user.getIdToken(true);
+    return this.imageStorage.upload(file, path, idToken);
   }
 }

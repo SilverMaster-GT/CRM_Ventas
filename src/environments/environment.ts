@@ -9,4 +9,9 @@ export const environment = {
     messagingSenderId: '989123006613',
     appId: '1:989123006613:web:99d83b8acb40d3198a0b9c',
   },
+  supabase: {
+    url: 'https://tkfjqreubebfzembbhqr.supabase.co',
+    anonKey: 'sb_publishable_WAcPnUc8evymRuxXg78yAg_TPNZM8Z5',
+    bucket: 'crm-images',
+  },
 };

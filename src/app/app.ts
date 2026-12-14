@@ -21,6 +21,7 @@ const EMPTY_CATALOG = (): Omit<
   'id' | 'ownerUid' | 'ownerEmail' | 'coOwnerUids' | 'coOwnerEmails'
 > => ({
   name: '',
+  slogan: '',
   description: '',
   coverImageUrl: '',
   published: false,
@@ -49,6 +50,8 @@ export class App implements OnInit {
   readonly shareEditorOpen = signal(false);
   readonly appSettingsEditorOpen = signal(false);
   readonly previewBaseUrl: ReturnType<typeof signal<string>>;
+  catalogImagePreview = '';
+  productImagePreview = '';
 
   email = '';
   password = '';
@@ -59,6 +62,8 @@ export class App implements OnInit {
   productDraft: ProductDraft = { ...EMPTY_PRODUCT };
   editingCatalogId: string | null = null;
   editingProductId: string | null = null;
+  private catalogImageFile: File | null = null;
+  private productImageFile: File | null = null;
   private noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private readonly catalogService: CatalogService) {
@@ -122,6 +127,14 @@ export class App implements OnInit {
 
   isAdministrator(): boolean {
     return this.catalogService.isAdministrator(this.currentUser()?.uid);
+  }
+
+  hasCatalogImage(): boolean {
+    return Boolean(this.catalogImageFile || this.catalogDraft.coverImageUrl);
+  }
+
+  hasProductImage(): boolean {
+    return Boolean(this.productImageFile || this.productDraft.imageUrl);
   }
 
   async submitAuth(): Promise<void> {
@@ -194,6 +207,8 @@ export class App implements OnInit {
     this.error.set('');
     this.editingCatalogId = null;
     this.catalogDraft = EMPTY_CATALOG();
+    this.catalogImageFile = null;
+    this.setCatalogImagePreview('');
     this.catalogEditorOpen.set(true);
   }
 
@@ -204,12 +219,28 @@ export class App implements OnInit {
     this.editingCatalogId = catalog.id;
     this.catalogDraft = {
       name: catalog.name,
+      slogan: catalog.slogan,
       description: catalog.description,
       coverImageUrl: catalog.coverImageUrl,
       published: catalog.published,
       isGeneral: catalog.isGeneral,
     };
+    this.catalogImageFile = null;
+    this.setCatalogImagePreview(catalog.coverImageUrl);
     this.catalogEditorOpen.set(true);
+  }
+
+  closeCatalogEditor(): void {
+    this.catalogEditorOpen.set(false);
+    this.catalogImageFile = null;
+    this.setCatalogImagePreview('');
+  }
+
+  onCatalogImageSelected(event: Event): void {
+    const file = this.selectedImage(event);
+    if (!file) return;
+    this.catalogImageFile = file;
+    this.setCatalogImagePreview(URL.createObjectURL(file));
   }
 
   async saveCatalog(): Promise<void> {
@@ -220,20 +251,26 @@ export class App implements OnInit {
         const catalog = this.catalog();
         if (!catalog) throw new Error('Selecciona un catálogo antes de editarlo.');
         const updatedCatalog = { ...catalog, ...this.catalogDraft };
-        await this.catalogService.saveCatalog(updatedCatalog);
-        this.catalog.set(updatedCatalog);
+        const savedCatalog = await this.catalogService.saveCatalog(
+          updatedCatalog,
+          this.catalogImageFile ?? undefined,
+        );
+        this.catalog.set(savedCatalog);
         this.catalogs.update((items) =>
-          items.map((item) => (item.id === updatedCatalog.id ? updatedCatalog : item)),
+          items.map((item) => (item.id === savedCatalog.id ? savedCatalog : item)),
         );
         this.showNotice('Catálogo actualizado');
       } else {
-        const newCatalog = await this.catalogService.createCatalog(this.catalogDraft);
+        const newCatalog = await this.catalogService.createCatalog(
+          this.catalogDraft,
+          this.catalogImageFile ?? undefined,
+        );
         this.catalogs.update((items) => [...items, newCatalog]);
         this.catalog.set(newCatalog);
         this.products.set([]);
         this.showNotice('Catálogo creado');
       }
-      this.catalogEditorOpen.set(false);
+      this.closeCatalogEditor();
     } catch (error: unknown) {
       this.error.set(this.errorMessage(error));
     } finally {
@@ -285,6 +322,8 @@ export class App implements OnInit {
     this.error.set('');
     this.editingProductId = null;
     this.productDraft = { ...EMPTY_PRODUCT };
+    this.productImageFile = null;
+    this.setProductImagePreview('');
     this.productEditorOpen.set(true);
   }
 
@@ -294,7 +333,22 @@ export class App implements OnInit {
     this.editingProductId = product.id;
     const { id: _id, ...draft } = product;
     this.productDraft = { ...draft };
+    this.productImageFile = null;
+    this.setProductImagePreview(product.imageUrl);
     this.productEditorOpen.set(true);
+  }
+
+  closeProductEditor(): void {
+    this.productEditorOpen.set(false);
+    this.productImageFile = null;
+    this.setProductImagePreview('');
+  }
+
+  onProductImageSelected(event: Event): void {
+    const file = this.selectedImage(event);
+    if (!file) return;
+    this.productImageFile = file;
+    this.setProductImagePreview(URL.createObjectURL(file));
   }
 
   async saveProduct(): Promise<void> {
@@ -308,10 +362,14 @@ export class App implements OnInit {
         id: this.editingProductId ?? this.createProductId(this.productDraft.name),
         price: Number(this.productDraft.price),
       });
-      await this.catalogService.saveProduct(catalog.id, product);
+      const savedProduct = await this.catalogService.saveProduct(
+        catalog.id,
+        product,
+        this.productImageFile ?? undefined,
+      );
       const updatedProducts = this.products().filter((item) => item.id !== product.id);
-      this.products.set([...updatedProducts, product]);
-      this.productEditorOpen.set(false);
+      this.products.set([...updatedProducts, savedProduct]);
+      this.closeProductEditor();
       this.showNotice(this.editingProductId ? 'Producto actualizado' : 'Producto agregado');
     } catch (error: unknown) {
       this.error.set(this.errorMessage(error));
@@ -422,5 +480,34 @@ export class App implements OnInit {
 
   private errorMessage(error: unknown): string {
     return error instanceof Error ? error.message : 'Ocurrió un error inesperado.';
+  }
+
+  private selectedImage(event: Event): File | null {
+    const input = event.currentTarget;
+    if (!(input instanceof HTMLInputElement)) return null;
+    const file = input.files?.[0] ?? null;
+    if (!file) return null;
+    if (!file.type.startsWith('image/')) {
+      input.value = '';
+      this.error.set('Selecciona un archivo de imagen válido.');
+      return null;
+    }
+    if (file.size > 15 * 1024 * 1024) {
+      input.value = '';
+      this.error.set('La imagen original debe pesar menos de 15 MB.');
+      return null;
+    }
+    this.error.set('');
+    return file;
+  }
+
+  private setCatalogImagePreview(url: string): void {
+    if (this.catalogImagePreview.startsWith('blob:')) URL.revokeObjectURL(this.catalogImagePreview);
+    this.catalogImagePreview = url;
+  }
+
+  private setProductImagePreview(url: string): void {
+    if (this.productImagePreview.startsWith('blob:')) URL.revokeObjectURL(this.productImagePreview);
+    this.productImagePreview = url;
   }
 }

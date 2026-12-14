@@ -73,14 +73,14 @@
       <div class="workspace-label">TUS CATÁLOGOS</div>
       <nav class="main-nav" aria-label="Navegación principal">
         @for (item of catalogs(); track trackCatalog($index, item)) {
-          <button class="nav-link catalog-nav-link" [class.active]="item.id === catalog()?.id" type="button" (click)="selectCatalog(item)">
+          <button class="nav-link catalog-nav-link" [class.active]="item.id === catalog()?.id" [attr.aria-label]="item.name" type="button" (click)="selectCatalog(item)">
             <span class="nav-icon">▦</span>
             <span class="catalog-nav-name">{{ item.name }}</span>
             @if (item.isGeneral) { <span class="general-dot" title="Catálogo general">G</span> }
             @if (item.ownerUid !== currentUser()?.uid) { <span class="shared-dot" title="Compartido">↗</span> }
           </button>
         }
-        <button class="nav-link create-catalog-link" type="button" (click)="openNewCatalog()">
+        <button class="nav-link create-catalog-link" type="button" aria-label="Crear catálogo" (click)="openNewCatalog()">
           <span class="nav-icon">+</span><span>Crear catálogo</span>
         </button>
       </nav>
@@ -90,7 +90,7 @@
           <p>Tu catálogo, listo<br />para crecer.</p>
           <span class="help-decoration">✦</span>
         </div>
-        <button class="account-button" type="button" (click)="signOut()">
+        <button class="account-button" type="button" aria-label="Cerrar sesión" (click)="signOut()">
           <span class="avatar">{{ currentUser()?.email?.charAt(0)?.toUpperCase() }}</span>
           <span class="account-details">
             <strong>{{ currentUser()?.email }}</strong>
@@ -302,20 +302,26 @@
 }
 
 @if (catalogEditorOpen()) {
-  <div class="modal-backdrop" (click)="catalogEditorOpen.set(false)">
+  <div class="modal-backdrop" (click)="closeCatalogEditor()">
     <section class="editor-modal" role="dialog" aria-modal="true" aria-labelledby="catalog-modal-title" (click)="$event.stopPropagation()">
       <div class="modal-header">
         <div><span class="eyebrow">IDENTIDAD DE MARCA</span><h2 id="catalog-modal-title">{{ editingCatalogId ? 'Editar catálogo' : 'Crear catálogo' }}</h2></div>
-        <button class="modal-close" type="button" aria-label="Cerrar" (click)="catalogEditorOpen.set(false)">×</button>
+        <button class="modal-close" type="button" aria-label="Cerrar" (click)="closeCatalogEditor()">×</button>
       </div>
       @if (error()) { <div class="alert error-alert" role="alert">{{ error() }}</div> }
       <form (ngSubmit)="saveCatalog()">
         <label for="catalog-name">Nombre del catálogo</label>
         <input id="catalog-name" name="catalogName" [(ngModel)]="catalogDraft.name" required />
+        <label for="catalog-slogan">Eslogan</label>
+        <input id="catalog-slogan" name="catalogSlogan" [(ngModel)]="catalogDraft.slogan" />
         <label for="catalog-description">Descripción</label>
         <textarea id="catalog-description" name="catalogDescription" rows="3" [(ngModel)]="catalogDraft.description" required></textarea>
-        <label for="catalog-cover">Imagen de portada (URL)</label>
-        <input id="catalog-cover" name="catalogCover" type="url" [(ngModel)]="catalogDraft.coverImageUrl" required />
+        <label for="catalog-cover">Imagen de portada</label>
+        <input id="catalog-cover" name="catalogCover" type="file" accept="image/*" (change)="onCatalogImageSelected($event)" [required]="!catalogDraft.coverImageUrl" />
+        @if (catalogImagePreview) {
+          <img class="image-upload-preview" [src]="catalogImagePreview" alt="Vista previa de portada" />
+        }
+        <small class="image-upload-hint">Se convertirá y comprimirá a WebP antes de subirla.</small>
         <label class="toggle-row" for="catalog-published">
           <span><strong>Catálogo publicado</strong><small>Visible para tus clientes</small></span>
           <input id="catalog-published" name="catalogPublished" type="checkbox" [(ngModel)]="catalogDraft.published" />
@@ -325,8 +331,8 @@
           <input id="catalog-general" name="catalogGeneral" type="checkbox" [(ngModel)]="catalogDraft.isGeneral" [disabled]="editingCatalogId !== null && !isCatalogOwner()" />
         </label>
         <div class="modal-actions">
-          <button class="button button-quiet" type="button" (click)="catalogEditorOpen.set(false)">Cancelar</button>
-          <button class="button button-primary" type="submit" [disabled]="saving()">{{ saving() ? 'Guardando…' : editingCatalogId ? 'Guardar cambios' : 'Crear catálogo' }}</button>
+          <button class="button button-quiet" type="button" (click)="closeCatalogEditor()">Cancelar</button>
+          <button class="button button-primary" type="submit" [disabled]="saving() || !hasCatalogImage()">{{ saving() ? 'Guardando…' : editingCatalogId ? 'Guardar cambios' : 'Crear catálogo' }}</button>
         </div>
       </form>
     </section>
@@ -334,11 +340,11 @@
 }
 
 @if (productEditorOpen()) {
-  <div class="modal-backdrop" (click)="productEditorOpen.set(false)">
+  <div class="modal-backdrop" (click)="closeProductEditor()">
     <section class="editor-modal" role="dialog" aria-modal="true" aria-labelledby="product-modal-title" (click)="$event.stopPropagation()">
       <div class="modal-header">
         <div><span class="eyebrow">INVENTARIO</span><h2 id="product-modal-title">{{ editingProductId ? 'Editar producto' : 'Nuevo producto' }}</h2></div>
-        <button class="modal-close" type="button" aria-label="Cerrar" (click)="productEditorOpen.set(false)">×</button>
+        <button class="modal-close" type="button" aria-label="Cerrar" (click)="closeProductEditor()">×</button>
       </div>
       @if (error()) { <div class="alert error-alert" role="alert">{{ error() }}</div> }
       <form (ngSubmit)="saveProduct()">
@@ -364,11 +370,15 @@
             <input id="product-unique-available" name="productUniqueAvailable" type="checkbox" [ngModel]="productDraft.stockQuantity > 0" (ngModelChange)="setUniqueAvailability($event)" />
           </label>
         }
-        <label for="product-image">Imagen del producto (URL)</label>
-        <input id="product-image" name="productImage" type="url" placeholder="https://..." [(ngModel)]="productDraft.imageUrl" required />
+        <label for="product-image">Imagen del producto</label>
+        <input id="product-image" name="productImage" type="file" accept="image/*" (change)="onProductImageSelected($event)" [required]="!productDraft.imageUrl" />
+        @if (productImagePreview) {
+          <img class="image-upload-preview" [src]="productImagePreview" alt="Vista previa del producto" />
+        }
+        <small class="image-upload-hint">Se convertirá y comprimirá a WebP antes de subirla.</small>
         <div class="modal-actions">
-          <button class="button button-quiet" type="button" (click)="productEditorOpen.set(false)">Cancelar</button>
-          <button class="button button-primary" type="submit" [disabled]="saving()">{{ saving() ? 'Guardando…' : 'Guardar producto' }}</button>
+          <button class="button button-quiet" type="button" (click)="closeProductEditor()">Cancelar</button>
+          <button class="button button-primary" type="submit" [disabled]="saving() || !hasProductImage()">{{ saving() ? 'Guardando…' : 'Guardar producto' }}</button>
         </div>
       </form>
     </section>
@@ -400,27 +410,6 @@
             </div>
           }
 
-          @if (appSettingsEditorOpen()) {
-            <div class="modal-backdrop" (click)="appSettingsEditorOpen.set(false)">
-              <section class="editor-modal" role="dialog" aria-modal="true" aria-labelledby="preview-settings-title" (click)="$event.stopPropagation()">
-                <div class="modal-header">
-                  <div><span class="eyebrow">ADMINISTRACIÓN</span><h2 id="preview-settings-title">App de catálogo</h2></div>
-                  <button class="modal-close" type="button" aria-label="Cerrar" (click)="appSettingsEditorOpen.set(false)">×</button>
-                </div>
-                @if (error()) { <div class="alert error-alert" role="alert">{{ error() }}</div> }
-                <p class="share-description">Esta URL se usará como destino para la vista previa de cada producto. La app añadirá el ID del catálogo y del producto como parámetros.</p>
-                <form (ngSubmit)="saveAppSettings()">
-                  <label for="catalog-preview-url">URL base de la app de catálogo</label>
-                  <input id="catalog-preview-url" name="catalogPreviewUrl" type="url" [(ngModel)]="previewUrlDraft" placeholder="https://catalogoventas.web.app/catalogo/producto" required />
-                  <p class="url-example">Ejemplo: <code>{{ previewUrlDraft }}?catalogId=…&amp;productId=…</code></p>
-                  <div class="modal-actions">
-                    <button class="button button-quiet" type="button" (click)="appSettingsEditorOpen.set(false)">Cancelar</button>
-                    <button class="button button-primary" type="submit" [disabled]="saving()">{{ saving() ? 'Guardando…' : 'Guardar URL' }}</button>
-                  </div>
-                </form>
-              </section>
-            </div>
-          }
         } @else {
           <p class="no-collaborators">Todavía no compartes este catálogo.</p>
         }
@@ -428,6 +417,28 @@
       <div class="modal-actions">
         <button class="button button-quiet" type="button" (click)="shareEditorOpen.set(false)">Listo</button>
       </div>
+    </section>
+  </div>
+}
+
+@if (appSettingsEditorOpen()) {
+  <div class="modal-backdrop" (click)="appSettingsEditorOpen.set(false)">
+    <section class="editor-modal" role="dialog" aria-modal="true" aria-labelledby="preview-settings-title" (click)="$event.stopPropagation()">
+      <div class="modal-header">
+        <div><span class="eyebrow">ADMINISTRACIÓN</span><h2 id="preview-settings-title">App de catálogo</h2></div>
+        <button class="modal-close" type="button" aria-label="Cerrar" (click)="appSettingsEditorOpen.set(false)">×</button>
+      </div>
+      @if (error()) { <div class="alert error-alert" role="alert">{{ error() }}</div> }
+      <p class="share-description">Esta URL se usará como destino para la vista previa de cada producto. La app añadirá el ID del catálogo y del producto como parámetros.</p>
+      <form (ngSubmit)="saveAppSettings()">
+        <label for="catalog-preview-url">URL base de la app de catálogo</label>
+        <input id="catalog-preview-url" name="catalogPreviewUrl" type="url" [(ngModel)]="previewUrlDraft" placeholder="https://catalogoventas.web.app/catalogo/producto" required />
+        <p class="url-example">Ejemplo: <code>{{ previewUrlDraft }}?catalogId=…&amp;productId=…</code></p>
+        <div class="modal-actions">
+          <button class="button button-quiet" type="button" (click)="appSettingsEditorOpen.set(false)">Cancelar</button>
+          <button class="button button-primary" type="submit" [disabled]="saving()">{{ saving() ? 'Guardando…' : 'Guardar URL' }}</button>
+        </div>
+      </form>
     </section>
   </div>
 }

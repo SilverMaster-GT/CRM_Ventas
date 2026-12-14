@@ -1,6 +1,7 @@
 export interface Catalog {
   id: string;
   name: string;
+  slogan: string;
   description: string;
   coverImageUrl: string;
   published: boolean;
@@ -30,6 +31,19 @@ export type ProductDraft = Omit<Product, 'id'>;
 export interface CatalogState {
   catalogs: Catalog[];
   products: Product[];
+}
+
+export function catalogDocumentId(name: string): string {
+  const slug = name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 100)
+    .replace(/-+$/g, '');
+  return slug || 'catalogo';
 }
 
 export function normalizeProduct(product: Product): Product {
