@@ -1,0 +1,150 @@
+<section class="orders-section" id="pedidos">
+  <div class="section-heading">
+    <div>
+      <span class="eyebrow section-eyebrow">VENTAS DE TU CATÁLOGO</span>
+      <h2>Seguimiento de pedidos <span class="product-count">{{ orders.length }}</span></h2>
+    </div>
+    <button class="button button-outline" type="button" (click)="refresh.emit()" [disabled]="loading">
+      {{ loading ? 'Actualizando…' : 'Actualizar' }}
+    </button>
+  </div>
+
+  @if (loading && !orders.length) {
+    <div class="empty-state orders-empty-state" role="status">
+      <span class="loading-pulse">Cargando pedidos…</span>
+    </div>
+  } @else if (orders.length) {
+    <div class="order-list">
+      @for (order of orders; track trackOrder($index, order)) {
+        <article class="order-card">
+          <header class="order-card-header">
+            <div>
+              <span class="eyebrow">PEDIDO · {{ order.id.slice(0, 8).toUpperCase() }}</span>
+              <h3>{{ order.product.name }}</h3>
+              <p>
+                {{ order.createdAt ? (order.createdAt | date: 'medium') : 'Fecha no disponible' }}
+                <span aria-hidden="true">·</span>
+                {{ formatPrice(order.product.price, order.product.currency) }}
+                <span aria-hidden="true">·</span>
+                {{ order.product.saleType === 'unique' ? 'Pieza única' : 'Por stock' }}
+              </p>
+            </div>
+            <span
+              class="order-status"
+              [class.pending]="order.status === 'pending_crm_follow_up'"
+              [class.confirmed]="order.status === 'confirmed'"
+              [class.cancelled]="order.status === 'cancelled'"
+            >
+              {{ orderStatusLabel(order.status) }}
+            </span>
+          </header>
+
+          <div class="order-details">
+            <section class="order-customer">
+              <h4>Datos del cliente</h4>
+              <strong>{{ order.customer.recipientName || 'Sin nombre' }}</strong>
+              @if (order.customer.phones.length) {
+                <div class="order-phones">
+                  @for (phone of order.customer.phones; track phone) {
+                    <a [href]="'tel:' + phone">{{ phone }}</a>
+                  }
+                </div>
+              } @else {
+                <span class="order-muted">Sin teléfono registrado</span>
+              }
+              <p>{{ order.customer.deliveryAddress || 'Sin dirección registrada' }}</p>
+            </section>
+
+            @if (order.status !== 'cancelled') {
+              <section class="order-follow-up">
+                <h4>Contacto y envío</h4>
+                <label class="order-contact-toggle" [for]="'contacted-' + order.id">
+                  <input
+                    [id]="'contacted-' + order.id"
+                    type="checkbox"
+                    [ngModel]="order.contacted"
+                    (ngModelChange)="order.contacted = $event"
+                  />
+                  Contacto realizado
+                  @if (order.contactedAt) {
+                    <span>· {{ order.contactedAt | date: 'short' }}</span>
+                  }
+                </label>
+                <label class="order-field">
+                  Estado de envío
+                  <select
+                    [ngModel]="order.shippingStatus"
+                    (ngModelChange)="order.shippingStatus = $event"
+                    [attr.aria-label]="'Estado de envío para ' + order.product.name"
+                  >
+                    <option value="not_started">Sin preparar</option>
+                    <option value="preparing">Preparando</option>
+                    <option value="shipped">Enviado</option>
+                    <option value="delivered">Entregado</option>
+                  </select>
+                </label>
+                <label class="order-field">
+                  Número de guía
+                  <input
+                    type="text"
+                    maxlength="120"
+                    placeholder="Agregar guía de envío"
+                    [ngModel]="order.trackingNumber"
+                    (ngModelChange)="order.trackingNumber = $event"
+                    [attr.aria-label]="'Número de guía para ' + order.product.name"
+                  />
+                </label>
+                <label class="order-field">
+                  Notas internas
+                  <textarea
+                    maxlength="1000"
+                    rows="2"
+                    placeholder="Acuerdos, horarios o detalles del seguimiento"
+                    [ngModel]="order.notes"
+                    (ngModelChange)="order.notes = $event"
+                    [attr.aria-label]="'Notas para ' + order.product.name"
+                  ></textarea>
+                </label>
+                <button
+                  class="button button-outline order-save-button"
+                  type="button"
+                  (click)="saveTracking.emit(order)"
+                  [disabled]="savingOrderId === order.id"
+                >
+                  {{ savingOrderId === order.id ? 'Guardando…' : 'Guardar seguimiento' }}
+                </button>
+              </section>
+            }
+          </div>
+
+          @if (order.status === 'pending_crm_follow_up') {
+            <footer class="order-actions">
+              <button
+                class="button button-primary"
+                type="button"
+                (click)="confirmSale.emit(order)"
+                [disabled]="savingOrderId === order.id"
+              >
+                Confirmar venta
+              </button>
+              <button
+                class="button button-outline order-return-button"
+                type="button"
+                (click)="returnToStock.emit(order)"
+                [disabled]="savingOrderId === order.id"
+              >
+                No se confirmó · devolver a stock
+              </button>
+            </footer>
+          }
+        </article>
+      }
+    </div>
+  } @else {
+    <div class="empty-state orders-empty-state">
+      <span class="empty-icon">▤</span>
+      <h3>Aún no hay pedidos</h3>
+      <p>Los pedidos realizados desde la app de catálogo aparecerán aquí.</p>
+    </div>
+  }
+</section>

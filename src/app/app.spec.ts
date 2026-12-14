@@ -1,11 +1,13 @@
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ComponentFixture, DeferBlockState, TestBed } from '@angular/core/testing';
 import { User } from 'firebase/auth';
 import { App } from './app';
 import {
   Catalog,
+  CatalogOrder,
   Product,
   buildPreviewUrl,
   catalogDocumentId,
+  normalizeCatalogTemplate,
   normalizeProduct,
 } from './catalog.models';
 import { CatalogService } from './catalog.service';
@@ -21,6 +23,7 @@ const initialCatalog: Catalog = {
   id: 'coffee',
   name: 'Café de Barrio',
   slogan: 'Tu ritual de cada día.',
+  template: 'base',
   description: 'Café de especialidad.',
   coverImageUrl: 'https://example.com/cover.jpg',
   published: true,
@@ -43,13 +46,40 @@ const initialProduct: Product = {
   available: true,
 };
 
+const initialOrder: CatalogOrder = {
+  id: 'pedido-1',
+  catalogId: 'coffee',
+  productId: 'cafe-de-origen',
+  product: {
+    name: 'Café de origen',
+    price: 285,
+    currency: 'GTQ',
+    saleType: 'stock',
+  },
+  customer: {
+    recipientName: 'Cliente de prueba',
+    phones: ['+50255551234'],
+    deliveryAddress: 'Zona 1, Ciudad de Guatemala',
+  },
+  status: 'pending_crm_follow_up',
+  createdAt: new Date('2025-01-01T12:00:00Z'),
+  contacted: false,
+  contactedAt: null,
+  shippingStatus: 'not_started',
+  trackingNumber: '',
+  notes: '',
+  stockRestored: false,
+};
+
 describe('App', () => {
   let catalogs: Catalog[];
   let products: Product[];
+  let orders: CatalogOrder[];
 
   beforeEach(async () => {
     catalogs = [{ ...initialCatalog }];
     products = [{ ...initialProduct }];
+    orders = [{ ...initialOrder }];
     const catalogService = {
       administratorUid: ADMIN_UID,
       defaultCatalogPreviewUrl: 'https://catalogoventas.web.app/catalogo/producto',
@@ -63,6 +93,23 @@ describe('App', () => {
       loadCatalogs: async () => catalogs,
       loadCatalogPreviewUrl: async () => 'https://catalogoventas.web.app/catalogo/producto',
       loadProducts: async () => products,
+      loadOrders: async (catalogId: string) => orders.filter((order) => order.catalogId === catalogId),
+      saveOrderTracking: async (order: CatalogOrder) => {
+        orders = orders.map((item) => (item.id === order.id ? { ...order } : item));
+      },
+      confirmOrder: async (orderId: string) => {
+        orders = orders.map((order) =>
+          order.id === orderId ? { ...order, status: 'confirmed' } : order,
+        );
+      },
+      cancelOrderAndRestoreStock: async (orderId: string) => {
+        orders = orders.map((order) =>
+          order.id === orderId
+            ? { ...order, status: 'cancelled', stockRestored: true }
+            : order,
+        );
+        return 5;
+      },
       createCatalog: async (
         draft: Omit<Catalog, 'id' | 'ownerUid' | 'ownerEmail' | 'coOwnerUids' | 'coOwnerEmails'>,
       ) => {
@@ -90,6 +137,38 @@ describe('App', () => {
       imports: [App],
       providers: [{ provide: CatalogService, useValue: catalogService }],
     }).compileComponents();
+  });
+
+  it('should display and save owner-only order follow-up', async () => {
+    const fixture = TestBed.createComponent(App);
+    await loadDashboard(fixture);
+    const app = fixture.componentInstance;
+    await app.openOrders();
+    fixture.detectChanges();
+    const [ordersBlock] = await fixture.getDeferBlocks();
+    await ordersBlock.render(DeferBlockState.Complete);
+    fixture.detectChanges();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.querySelector('.order-card')?.textContent).toContain('Cliente de prueba');
+    expect(compiled.querySelector('.order-phones a')?.getAttribute('href')).toBe('tel:+50255551234');
+    expect(app.canManageOrders({ ...initialCatalog, ownerUid: 'other-user', isGeneral: true })).toBe(
+      false,
+    );
+    expect(
+      app.canManageOrders({
+        ...initialCatalog,
+        ownerUid: 'other-user',
+        coOwnerUids: [ADMIN_UID],
+        isGeneral: true,
+      }),
+    ).toBe(true);
+
+    app.orders()[0].contacted = true;
+    app.orders()[0].notes = 'Cliente confirmó dirección';
+    await app.saveOrderTracking(app.orders()[0]);
+    expect(orders[0].contacted).toBe(true);
+    expect(orders[0].notes).toBe('Cliente confirmó dirección');
   });
 
   it('should render the Firebase-backed catalog dashboard', async () => {
@@ -127,6 +206,7 @@ describe('App', () => {
     app.openNewCatalog();
     app.catalogDraft.name = 'Temporada';
     app.catalogDraft.slogan = 'Una colección para disfrutar';
+    app.catalogDraft.template = 'bebidas';
     app.catalogDraft.description = 'Colección de temporada';
     app.catalogDraft.coverImageUrl = 'https://example.com/season.jpg';
     await app.saveCatalog();
@@ -134,6 +214,7 @@ describe('App', () => {
     expect(app.catalogs().map((catalog) => catalog.name)).toContain('Temporada');
     expect(app.catalog()?.name).toBe('Temporada');
     expect(app.catalog()?.slogan).toBe('Una colección para disfrutar');
+    expect(app.catalog()?.template).toBe('bebidas');
     expect(app.catalog()?.id).toBe('temporada');
     expect(app.products()).toEqual([]);
   });
@@ -141,6 +222,12 @@ describe('App', () => {
   it('should convert catalog names to stable Firestore document IDs', () => {
     expect(catalogDocumentId('Café de Barrio')).toBe('cafe-de-barrio');
     expect(catalogDocumentId('Colección / Verano')).toBe('coleccion-verano');
+  });
+
+  it('should normalize catalog templates and default legacy catalogs to base', () => {
+    expect(normalizeCatalogTemplate('bebidas')).toBe('bebidas');
+    expect(normalizeCatalogTemplate(undefined)).toBe('base');
+    expect(normalizeCatalogTemplate('unknown')).toBe('base');
   });
 
   it('should request uploaded image files instead of image URLs', async () => {
@@ -151,6 +238,11 @@ describe('App', () => {
 
     const compiled = fixture.nativeElement as HTMLElement;
     expect(compiled.querySelector('#catalog-slogan')).not.toBeNull();
+    const templateSelect = compiled.querySelector<HTMLSelectElement>('#catalog-template');
+    expect(templateSelect).not.toBeNull();
+    expect(templateSelect?.querySelector('option[value="bebidas"]')?.textContent).toBe(
+      'Turquesa fresca',
+    );
     expect(compiled.querySelector('#catalog-cover')?.getAttribute('type')).toBe('file');
     expect(compiled.querySelector('#catalog-cover')?.getAttribute('accept')).toBe('image/*');
     expect(compiled.querySelector('input[type="url"]')).toBeNull();

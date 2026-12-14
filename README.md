@@ -13,7 +13,7 @@ La app usa la configuración de `src/environments/environment.ts`. Authenticatio
 
 ## Imágenes en Supabase Storage
 
-Las portadas y fotos de productos se seleccionan desde el dispositivo. Antes de transferirlas, el navegador las redimensiona a un máximo de 1600 px y las convierte a WebP con compresión; usa JPEG si el navegador no puede codificar WebP. El archivo de origen debe pesar menos de 15 MB.
+Las portadas y fotos de productos se seleccionan desde el dispositivo. Antes de transferirlas, el navegador las redimensiona a un máximo de 1280 px y prueba WebP y JPEG con calidad adaptable hasta obtener un archivo de máximo 200 KB. Si no puede respetar ese límite, informa el error y no sube una imagen más pesada. El archivo de origen debe pesar menos de 15 MB.
 
 Configura `supabase.url`, `supabase.anonKey` y `supabase.bucket` en `src/environments/environment.ts`. Usa la URL del proyecto y su clave pública (publishable/anon), nunca una `service_role` key. Crea el bucket configurado como **público** para que las imágenes de los catálogos sean visibles sin iniciar sesión.
 
@@ -64,14 +64,20 @@ firebase deploy --only firestore:rules
 
 Las reglas requieren Authentication con correo verificado. Propietarios y propietarios compartidos pueden editar catálogos privados; cualquier usuario autenticado puede editar los catálogos generales. El UID de administrador puede modificar la URL del catálogo. La colección `userDirectory` solo permite búsquedas directas de usuarios autenticados para compartir catálogos; no permite listar correos.
 
+Los pedidos se crean desde la app pública de catálogo y contienen datos personales del cliente. Solo el propietario o un co-propietario con correo verificado puede consultarlos o actualizarlos; los permisos de edición de un catálogo general no conceden acceso a esos pedidos. El CRM registra contacto, estado de envío, guía y notas. Una venta pendiente puede confirmarse o cancelarse; la cancelación devuelve una unidad al inventario en la misma transacción y no puede repetirse. Los pedidos de pieza única solo se restauran si `lastOrderId` confirma que esa reserva sigue vigente.
+
 Estructura principal:
 
 ```text
 catalogs/{catalogId}
 catalogs/{catalogId}/products/{productId}
+orders/{requestId}
+orderReceipts/{requestId}
 userDirectory/{sha256-del-correo-normalizado}
 appSettings/catalogPreview
 ```
+
+Cada documento de `catalogs/{catalogId}` guarda `template` en la raíz, junto con `slogan` y `coverImageUrl`. `template` contiene la clave seleccionada (`base`, `alimentos`, `ropa`, `bebidas`, `hogar`, `belleza`, `tecnologia`, `deportes`, `juguetes`, `plantas` o `joyeria`); los catálogos existentes sin ese campo usan `base`. Para compatibilidad, los documentos con el nombre antiguo `templates` conservan su selección al cargarse y ese campo antiguo se elimina al guardar el catálogo.
 
 Los nuevos catálogos usan como ID de documento el nombre normalizado: por ejemplo, `Café de Barrio` se guarda en `catalogs/cafe-de-barrio`. Se quitan acentos y caracteres especiales y los espacios se convierten en guiones. Si ya existe un catálogo visible con ese ID, la creación pide elegir otro nombre. Cambiar el nombre visible al editar no altera el ID; los IDs de catálogos existentes tampoco se renombrarán automáticamente, para no romper sus productos, imágenes ni enlaces compartidos.
 

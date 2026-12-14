@@ -10,11 +10,13 @@ import {
   signOut,
 } from 'firebase/auth';
 import {
+  Timestamp,
   Firestore,
   arrayRemove,
   arrayUnion,
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -29,10 +31,13 @@ import { FirebaseError, getApp, getApps, initializeApp } from 'firebase/app';
 import { environment } from '../environments/environment';
 import { ImageStorageService } from './image-storage.service';
 import {
+  CatalogOrder,
   Catalog,
+  OrderShippingStatus,
   Product,
   buildPreviewUrl,
   catalogDocumentId,
+  normalizeCatalogTemplate,
   normalizeProduct,
 } from './catalog.models';
 
@@ -132,6 +137,46 @@ export class CatalogService {
     );
   }
 
+  async loadOrders(catalogId: string): Promise<CatalogOrder[]> {
+    this.requireUser();
+    const snapshot = await getDocs(
+      query(collection(this.firestore, 'orders'), where('catalogId', '==', catalogId)),
+    );
+    return snapshot.docs
+      .map((order) => this.readOrder(order.id, order.data()))
+      .sort((a, b) => (b.createdAt?.getTime() ?? 0) - (a.createdAt?.getTime() ?? 0));
+  }
+
+  async saveOrderTracking(order: CatalogOrder): Promise<void> {
+    this.requireUser();
+    if (order.status === 'cancelled') {
+      throw new Error('No puedes modificar el seguimiento de un pedido cancelado.');
+    }
+    await updateDoc(doc(this.firestore, 'orders', order.id), {
+      contacted: order.contacted,
+      contactedAt: order.contacted ? (order.contactedAt ?? serverTimestamp()) : null,
+      shippingStatus: order.shippingStatus,
+      trackingNumber: order.trackingNumber.trim(),
+      notes: order.notes.trim(),
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  async confirmOrder(orderId: string): Promise<void> {
+    this.requireUser();
+    await updateDoc(doc(this.firestore, 'orders', orderId), {
+      status: 'confirmed',
+      confirmedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  async cancelOrderAndRestoreStock(orderId: string): Promise<number> {
+    this.requireUser();
+    const { cancelAndRestoreStock } = await import('./order-stock.service');
+    return cancelAndRestoreStock(this.firestore, orderId);
+  }
+
   async createCatalog(
     catalog: Omit<Catalog, 'id' | 'ownerUid' | 'ownerEmail' | 'coOwnerUids' | 'coOwnerEmails'>,
     coverImage?: File,
@@ -190,7 +235,7 @@ export class CatalogService {
     }
     await updateDoc(
       doc(this.firestore, 'catalogs', catalog.id),
-      this.catalogData(updatedCatalog),
+      { ...this.catalogData(updatedCatalog), templates: deleteField() },
     );
     return updatedCatalog;
   }
@@ -311,6 +356,7 @@ export class CatalogService {
       id,
       name: String(data['name'] ?? ''),
       slogan: String(data['slogan'] ?? ''),
+      template: normalizeCatalogTemplate(data['template'] ?? data['templates']),
       description: String(data['description'] ?? ''),
       coverImageUrl: String(data['coverImageUrl'] ?? ''),
       published: data['published'] === true,
@@ -342,6 +388,62 @@ export class CatalogService {
       stockQuantity,
       available: legacyAvailable,
     });
+  }
+
+  private readOrder(id: string, data: Record<string, unknown>): CatalogOrder {
+    const product = this.objectValue(data['product']);
+    const customer = this.objectValue(data['customer']);
+    const status = data['status'];
+    const phones = Array.isArray(customer['phones'])
+      ? customer['phones'].filter((phone): phone is string => typeof phone === 'string')
+      : [];
+    return {
+      id,
+      catalogId: String(data['catalogId'] ?? ''),
+      productId: String(data['productId'] ?? ''),
+      product: {
+        name: String(product['name'] ?? ''),
+        price:
+          typeof product['price'] === 'number' && Number.isFinite(product['price'])
+            ? product['price']
+            : 0,
+        currency: String(product['currency'] ?? 'MXN'),
+        saleType: product['saleType'] === 'unique' ? 'unique' : 'stock',
+      },
+      customer: {
+        recipientName: String(customer['recipientName'] ?? ''),
+        phones,
+        deliveryAddress: String(customer['deliveryAddress'] ?? ''),
+      },
+      status:
+        status === 'pending_crm_follow_up' || status === 'confirmed' || status === 'cancelled'
+          ? status
+          : 'unknown',
+      createdAt: this.readTimestamp(data['createdAt']),
+      contacted: data['contacted'] === true,
+      contactedAt: this.readTimestamp(data['contactedAt']),
+      shippingStatus: this.readShippingStatus(data['shippingStatus']),
+      trackingNumber: String(data['trackingNumber'] ?? ''),
+      notes: String(data['notes'] ?? ''),
+      stockRestored: data['stockRestored'] === true,
+    };
+  }
+
+  private objectValue(value: unknown): Record<string, unknown> {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
+  }
+
+  private readTimestamp(value: unknown): Date | null {
+    if (value instanceof Timestamp) return value.toDate();
+    return value instanceof Date ? value : null;
+  }
+
+  private readShippingStatus(value: unknown): OrderShippingStatus {
+    return value === 'preparing' || value === 'shipped' || value === 'delivered'
+      ? value
+      : 'not_started';
   }
 
   private catalogData(catalog: Catalog): Omit<Catalog, 'id'> {

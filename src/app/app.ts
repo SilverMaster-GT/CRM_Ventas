@@ -2,8 +2,17 @@ import { CommonModule } from '@angular/common';
 import { Component, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { User } from 'firebase/auth';
-import { Catalog, Product, ProductDraft, normalizeProduct } from './catalog.models';
+import {
+  CATALOG_TEMPLATES,
+  CatalogOrder,
+  Catalog,
+  CatalogTemplate,
+  Product,
+  ProductDraft,
+  normalizeProduct,
+} from './catalog.models';
 import { CatalogService } from './catalog.service';
+import { OrdersPanel } from './orders-panel';
 
 const EMPTY_PRODUCT: ProductDraft = {
   name: '',
@@ -22,6 +31,7 @@ const EMPTY_CATALOG = (): Omit<
 > => ({
   name: '',
   slogan: '',
+  template: 'base',
   description: '',
   coverImageUrl: '',
   published: false,
@@ -29,7 +39,7 @@ const EMPTY_CATALOG = (): Omit<
 });
 
 @Component({
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, OrdersPanel],
   selector: 'app-root',
   styleUrl: './app.scss',
   templateUrl: './app.html',
@@ -45,10 +55,16 @@ export class App implements OnInit {
   readonly notice = signal('');
   readonly searchTerm = signal('');
   readonly statusFilter = signal<'all' | 'available' | 'unavailable'>('all');
+  readonly orders = signal<CatalogOrder[]>([]);
+  readonly ordersLoading = signal(false);
+  readonly activeSection = signal<'products' | 'orders'>('products');
+  readonly savingOrderId = signal<string | null>(null);
   readonly catalogEditorOpen = signal(false);
   readonly productEditorOpen = signal(false);
   readonly shareEditorOpen = signal(false);
   readonly appSettingsEditorOpen = signal(false);
+  readonly catalogTemplateLabels = CATALOG_TEMPLATES;
+  readonly catalogTemplateKeys = Object.keys(CATALOG_TEMPLATES) as CatalogTemplate[];
   readonly previewBaseUrl: ReturnType<typeof signal<string>>;
   catalogImagePreview = '';
   productImagePreview = '';
@@ -79,6 +95,7 @@ export class App implements OnInit {
         this.catalogs.set([]);
         this.catalog.set(null);
         this.products.set([]);
+        this.orders.set([]);
         this.loading.set(false);
       }
     });
@@ -122,6 +139,15 @@ export class App implements OnInit {
       catalog.isGeneral ||
       catalog.ownerUid === uid ||
       catalog.coOwnerUids.includes(uid ?? '')
+    );
+  }
+
+  canManageOrders(catalog: Catalog | null = this.catalog()): boolean {
+    const uid = this.currentUser()?.uid;
+    return Boolean(
+      catalog &&
+        uid &&
+        (catalog.ownerUid === uid || catalog.coOwnerUids.includes(uid)),
     );
   }
 
@@ -182,6 +208,7 @@ export class App implements OnInit {
       this.catalogs.set([]);
       this.catalog.set(null);
       this.products.set([]);
+      this.orders.set([]);
     } finally {
       this.loading.set(false);
     }
@@ -193,6 +220,8 @@ export class App implements OnInit {
     this.error.set('');
     this.catalog.set(catalog);
     this.searchTerm.set('');
+    this.activeSection.set('products');
+    this.orders.set([]);
     try {
       this.products.set(await this.catalogService.loadProducts(catalog.id));
     } catch (error: unknown) {
@@ -200,6 +229,88 @@ export class App implements OnInit {
       this.products.set([]);
     } finally {
       this.loading.set(false);
+    }
+  }
+
+  async refreshOrders(): Promise<void> {
+    const catalog = this.catalog();
+    if (!catalog || !this.canManageOrders(catalog)) {
+      this.orders.set([]);
+      return;
+    }
+
+    this.ordersLoading.set(true);
+    try {
+      this.orders.set(await this.catalogService.loadOrders(catalog.id));
+    } catch (error: unknown) {
+      this.orders.set([]);
+      this.error.set(`No se pudieron cargar los pedidos: ${this.errorMessage(error)}`);
+    } finally {
+      this.ordersLoading.set(false);
+    }
+  }
+
+  async openOrders(): Promise<void> {
+    this.activeSection.set('orders');
+    await this.refreshOrders();
+  }
+
+  async saveOrderTracking(order: CatalogOrder): Promise<void> {
+    if (!this.canManageOrders()) return;
+    this.savingOrderId.set(order.id);
+    this.error.set('');
+    try {
+      await this.catalogService.saveOrderTracking(order);
+      await this.refreshOrders();
+      this.showNotice('Seguimiento actualizado');
+    } catch (error: unknown) {
+      this.error.set(this.errorMessage(error));
+    } finally {
+      this.savingOrderId.set(null);
+    }
+  }
+
+  async confirmOrder(order: CatalogOrder): Promise<void> {
+    if (!this.canManageOrders() || order.status !== 'pending_crm_follow_up') return;
+    if (!window.confirm(`¿Confirmar la venta de "${order.product.name}"?`)) return;
+
+    this.savingOrderId.set(order.id);
+    this.error.set('');
+    try {
+      await this.catalogService.confirmOrder(order.id);
+      await this.refreshOrders();
+      this.showNotice('Venta confirmada');
+    } catch (error: unknown) {
+      this.error.set(this.errorMessage(error));
+    } finally {
+      this.savingOrderId.set(null);
+    }
+  }
+
+  async returnOrderToStock(order: CatalogOrder): Promise<void> {
+    if (!this.canManageOrders() || order.status !== 'pending_crm_follow_up') return;
+    const confirmed = window.confirm(
+      `¿La venta de "${order.product.name}" no se confirmó? Se cancelará el pedido y se devolverá una unidad al inventario.`,
+    );
+    if (!confirmed) return;
+
+    this.savingOrderId.set(order.id);
+    this.error.set('');
+    try {
+      const restoredQuantity = await this.catalogService.cancelOrderAndRestoreStock(order.id);
+      this.products.update((items) =>
+        items.map((product) =>
+          product.id === order.productId
+            ? { ...product, stockQuantity: restoredQuantity, available: true }
+            : product,
+        ),
+      );
+      await this.refreshOrders();
+      this.showNotice('Pedido cancelado; unidad devuelta a stock');
+    } catch (error: unknown) {
+      this.error.set(this.errorMessage(error));
+    } finally {
+      this.savingOrderId.set(null);
     }
   }
 
@@ -220,6 +331,7 @@ export class App implements OnInit {
     this.catalogDraft = {
       name: catalog.name,
       slogan: catalog.slogan,
+      template: catalog.template,
       description: catalog.description,
       coverImageUrl: catalog.coverImageUrl,
       published: catalog.published,
@@ -268,6 +380,8 @@ export class App implements OnInit {
         this.catalogs.update((items) => [...items, newCatalog]);
         this.catalog.set(newCatalog);
         this.products.set([]);
+        this.orders.set([]);
+        this.activeSection.set('products');
         this.showNotice('Catálogo creado');
       }
       this.closeCatalogEditor();

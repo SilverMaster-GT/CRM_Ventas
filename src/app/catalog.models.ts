@@ -1,7 +1,24 @@
+export const CATALOG_TEMPLATES = {
+  base: 'Verde bosque',
+  alimentos: 'Tomate cítrico',
+  ropa: 'Ciruela textil',
+  bebidas: 'Turquesa fresca',
+  hogar: 'Terracota cálida',
+  belleza: 'Rosa botánico',
+  tecnologia: 'Azul digital',
+  deportes: 'Cobalto activo',
+  juguetes: 'Violeta lúdico',
+  plantas: 'Jardín vivo',
+  joyeria: 'Oro elegante',
+} as const;
+
+export type CatalogTemplate = keyof typeof CATALOG_TEMPLATES;
+
 export interface Catalog {
   id: string;
   name: string;
   slogan: string;
+  template: CatalogTemplate;
   description: string;
   coverImageUrl: string;
   published: boolean;
@@ -10,6 +27,13 @@ export interface Catalog {
   coOwnerUids: string[];
   coOwnerEmails: string[];
   isGeneral: boolean;
+}
+
+export function normalizeCatalogTemplate(value: unknown): CatalogTemplate {
+  return typeof value === 'string' &&
+    Object.prototype.hasOwnProperty.call(CATALOG_TEMPLATES, value)
+    ? (value as CatalogTemplate)
+    : 'base';
 }
 
 export type SaleType = 'stock' | 'unique';
@@ -24,6 +48,34 @@ export interface Product {
   saleType: SaleType;
   stockQuantity: number;
   available: boolean;
+}
+
+export type OrderStatus = 'pending_crm_follow_up' | 'confirmed' | 'cancelled' | 'unknown';
+export type OrderShippingStatus = 'not_started' | 'preparing' | 'shipped' | 'delivered';
+
+export interface CatalogOrder {
+  id: string;
+  catalogId: string;
+  productId: string;
+  product: {
+    name: string;
+    price: number;
+    currency: string;
+    saleType: SaleType;
+  };
+  customer: {
+    recipientName: string;
+    phones: string[];
+    deliveryAddress: string;
+  };
+  status: OrderStatus;
+  createdAt: Date | null;
+  contacted: boolean;
+  contactedAt: Date | null;
+  shippingStatus: OrderShippingStatus;
+  trackingNumber: string;
+  notes: string;
+  stockRestored: boolean;
 }
 
 export type ProductDraft = Omit<Product, 'id'>;

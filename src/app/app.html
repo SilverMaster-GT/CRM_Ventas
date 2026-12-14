@@ -199,6 +199,32 @@
           </article>
         </section>
 
+        <nav class="catalog-sections" aria-label="Administrar catálogo">
+          <button
+            class="button"
+            [class.button-primary]="activeSection() === 'products'"
+            [class.button-outline]="activeSection() !== 'products'"
+            type="button"
+            [attr.aria-current]="activeSection() === 'products' ? 'page' : null"
+            (click)="activeSection.set('products')"
+          >
+            Productos <span class="product-count">{{ products().length }}</span>
+          </button>
+          @if (canManageOrders()) {
+            <button
+              class="button"
+              [class.button-primary]="activeSection() === 'orders'"
+              [class.button-outline]="activeSection() !== 'orders'"
+              type="button"
+              [attr.aria-current]="activeSection() === 'orders' ? 'page' : null"
+              (click)="openOrders()"
+            >
+              Pedidos <span class="product-count">{{ orders().length }}</span>
+            </button>
+          }
+        </nav>
+
+        @if (activeSection() === 'products') {
         <section class="products-section" id="productos">
           <div class="section-heading">
             <div>
@@ -295,6 +321,21 @@
             <span>Hecho con <span class="footer-heart">♥</span> para Café de Barrio</span>
           </footer>
         </section>
+        } @else if (canManageOrders()) {
+          @defer (when activeSection() === 'orders') {
+            <app-orders-panel
+              [orders]="orders()"
+              [loading]="ordersLoading()"
+              [savingOrderId]="savingOrderId()"
+              (refresh)="refreshOrders()"
+              (saveTracking)="saveOrderTracking($event)"
+              (confirmSale)="confirmOrder($event)"
+              (returnToStock)="returnOrderToStock($event)"
+            />
+          } @placeholder {
+            <div class="empty-state orders-empty-state" role="status">Cargando pedidos…</div>
+          }
+        }
         }
       </div>
     </main>
@@ -314,6 +355,12 @@
         <input id="catalog-name" name="catalogName" [(ngModel)]="catalogDraft.name" required />
         <label for="catalog-slogan">Eslogan</label>
         <input id="catalog-slogan" name="catalogSlogan" [(ngModel)]="catalogDraft.slogan" />
+        <label for="catalog-template">Estilo visual del catálogo</label>
+        <select id="catalog-template" name="catalogTemplate" [(ngModel)]="catalogDraft.template">
+          @for (template of catalogTemplateKeys; track template) {
+            <option [value]="template">{{ catalogTemplateLabels[template] }}</option>
+          }
+        </select>
         <label for="catalog-description">Descripción</label>
         <textarea id="catalog-description" name="catalogDescription" rows="3" [(ngModel)]="catalogDraft.description" required></textarea>
         <label for="catalog-cover">Imagen de portada</label>
@@ -321,7 +368,7 @@
         @if (catalogImagePreview) {
           <img class="image-upload-preview" [src]="catalogImagePreview" alt="Vista previa de portada" />
         }
-        <small class="image-upload-hint">Se convertirá y comprimirá a WebP antes de subirla.</small>
+        <small class="image-upload-hint">Se optimizará en WebP o JPEG, hasta 1280 px y un máximo de 200 KB.</small>
         <label class="toggle-row" for="catalog-published">
           <span><strong>Catálogo publicado</strong><small>Visible para tus clientes</small></span>
           <input id="catalog-published" name="catalogPublished" type="checkbox" [(ngModel)]="catalogDraft.published" />
@@ -375,7 +422,7 @@
         @if (productImagePreview) {
           <img class="image-upload-preview" [src]="productImagePreview" alt="Vista previa del producto" />
         }
-        <small class="image-upload-hint">Se convertirá y comprimirá a WebP antes de subirla.</small>
+        <small class="image-upload-hint">Se optimizará en WebP o JPEG, hasta 1280 px y un máximo de 200 KB.</small>
         <div class="modal-actions">
           <button class="button button-quiet" type="button" (click)="closeProductEditor()">Cancelar</button>
           <button class="button button-primary" type="submit" [disabled]="saving() || !hasProductImage()">{{ saving() ? 'Guardando…' : 'Guardar producto' }}</button>

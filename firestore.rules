@@ -24,8 +24,237 @@ service cloud.firestore {
       return canViewCatalog(catalogId);
     }
 
+    function canManageOrders(catalogId) {
+      let catalogPath = /databases/$(database)/documents/catalogs/$(catalogId);
+      return signedIn()
+        && exists(catalogPath)
+        && (
+          get(catalogPath).data.ownerUid == request.auth.uid
+          || (
+            get(catalogPath).data.coOwnerUids is list
+            && request.auth.uid in get(catalogPath).data.coOwnerUids
+          )
+        );
+    }
+
+    function isPublishedCatalog(catalogId) {
+      let catalogPath = /databases/$(database)/documents/catalogs/$(catalogId);
+      return exists(catalogPath) && get(catalogPath).data.published == true;
+    }
+
+    function validCustomer(customer) {
+      return customer is map
+        && customer.keys().hasAll(['recipientName', 'phones', 'deliveryAddress'])
+        && customer.keys().hasOnly(['recipientName', 'phones', 'deliveryAddress'])
+        && customer.recipientName is string
+        && customer.recipientName.size() >= 2
+        && customer.recipientName.size() <= 120
+        && customer.phones is list
+        && customer.phones.size() == 2
+        && customer.phones[0] is string
+        && customer.phones[0].matches('^\\+502[2-7][0-9]{7}$')
+        && customer.phones[1] is string
+        && customer.phones[1].matches('^\\+502[2-7][0-9]{7}$')
+        && customer.deliveryAddress is string
+        && customer.deliveryAddress.size() >= 8
+        && customer.deliveryAddress.size() <= 500;
+    }
+
+    function validOrder(orderId, order, catalogId, productId, productBefore, productAfter) {
+      let saleType = productBefore.keys().hasAny(['saleType'])
+          && productBefore.saleType == 'unique'
+        ? 'unique'
+        : 'stock';
+      let remainingQuantity = saleType == 'unique' ? 0 : productBefore.stockQuantity - 1;
+      let expectedName = productBefore.keys().hasAny(['name'])
+          && productBefore.name is string
+        ? productBefore.name
+        : productId;
+      let expectedPrice = productBefore.keys().hasAny(['price'])
+          && productBefore.price is number
+        ? productBefore.price
+        : 0;
+      return orderId.matches('^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$')
+        && order.keys().hasAll([
+          'catalogId',
+          'productId',
+          'product',
+          'customer',
+          'status',
+          'createdAt'
+        ])
+        && order.keys().hasOnly([
+          'catalogId',
+          'productId',
+          'product',
+          'customer',
+          'status',
+          'createdAt'
+        ])
+        && order.catalogId == catalogId
+        && order.productId == productId
+        && order.product is map
+        && order.product.keys().hasAll(['name', 'price', 'currency', 'saleType'])
+        && order.product.keys().hasOnly(['name', 'price', 'currency', 'saleType'])
+        && order.product.name == expectedName
+        && order.product.price == expectedPrice
+        && expectedPrice >= 0
+        && order.product.currency == 'GTQ'
+        && order.product.saleType == saleType
+        && validCustomer(order.customer)
+        && order.status == 'pending_crm_follow_up'
+        && order.createdAt == request.time
+        && isPublishedCatalog(catalogId)
+        && productBefore.available == true
+        && productBefore.stockQuantity is int
+        && productBefore.stockQuantity > 0
+        && productAfter.stockQuantity == remainingQuantity
+        && productAfter.available == (remainingQuantity > 0)
+        && productAfter.lastOrderId == orderId
+        && productAfter.diff(productBefore).affectedKeys().hasOnly([
+          'stockQuantity',
+          'available',
+          'lastOrderId'
+        ]);
+    }
+
+    function validOrderCreate(orderId) {
+      let order = request.resource.data;
+      let catalogId = order.catalogId;
+      let productId = order.productId;
+      let productPath = /databases/$(database)/documents/catalogs/$(catalogId)/products/$(productId);
+      let productBefore = get(productPath).data;
+      let productAfter = getAfter(productPath).data;
+      let receiptPath = /databases/$(database)/documents/orderReceipts/$(orderId);
+      let receiptAfter = getAfter(receiptPath);
+      return existsAfter(receiptPath)
+        && receiptAfter.data.orderId == orderId
+        && validOrder(
+          orderId,
+          order,
+          catalogId,
+          productId,
+          productBefore,
+          productAfter
+        );
+    }
+
+    function validProductReservation(catalogId, productId) {
+      let orderId = request.resource.data.keys().hasAny(['lastOrderId'])
+        ? request.resource.data.lastOrderId
+        : '';
+      let orderPath = /databases/$(database)/documents/orders/$(orderId);
+      let orderAfter = getAfter(orderPath);
+      return orderId is string
+        && !exists(orderPath)
+        && existsAfter(orderPath)
+        && validOrder(
+          orderId,
+          orderAfter.data,
+          catalogId,
+          productId,
+          resource.data,
+          request.resource.data
+        );
+    }
+
+    function validReceiptCreate(orderId) {
+      let orderPath = /databases/$(database)/documents/orders/$(orderId);
+      let orderAfter = getAfter(orderPath);
+      return request.resource.data.keys().hasAll(['orderId'])
+        && request.resource.data.keys().hasOnly(['orderId'])
+        && request.resource.data.orderId == orderId
+        && !exists(orderPath)
+        && existsAfter(orderPath)
+        && orderAfter.data.catalogId is string
+        && orderAfter.data.productId is string;
+    }
+
+    function validOrderTracking() {
+      let updated = request.resource.data;
+      let changed = updated.diff(resource.data).affectedKeys();
+      return resource.data.status in ['pending_crm_follow_up', 'confirmed']
+        && changed.hasOnly([
+          'contacted',
+          'contactedAt',
+          'shippingStatus',
+          'trackingNumber',
+          'notes',
+          'updatedAt'
+        ])
+        && updated.contacted is bool
+        && (
+          updated.contacted
+            ? updated.contactedAt is timestamp
+            : updated.contactedAt == null
+        )
+        && updated.shippingStatus in ['not_started', 'preparing', 'shipped', 'delivered']
+        && updated.trackingNumber is string
+        && updated.trackingNumber.size() <= 120
+        && updated.notes is string
+        && updated.notes.size() <= 1000
+        && updated.updatedAt == request.time;
+    }
+
+    function validOrderConfirmation() {
+      let updated = request.resource.data;
+      let changed = updated.diff(resource.data).affectedKeys();
+      return resource.data.status == 'pending_crm_follow_up'
+        && updated.status == 'confirmed'
+        && updated.confirmedAt == request.time
+        && updated.updatedAt == request.time
+        && changed.hasOnly(['status', 'confirmedAt', 'updatedAt']);
+    }
+
+    function validOrderCancellation(orderId) {
+      let order = resource.data;
+      let updated = request.resource.data;
+      let changed = updated.diff(order).affectedKeys();
+      let catalogId = order.catalogId;
+      let productId = order.productId;
+      let productPath = /databases/$(database)/documents/catalogs/$(catalogId)/products/$(productId);
+      let productBefore = get(productPath).data;
+      let productAfter = getAfter(productPath).data;
+      let saleType = productBefore.saleType;
+      return order.status == 'pending_crm_follow_up'
+        && updated.status == 'cancelled'
+        && updated.stockRestored == true
+        && updated.cancelledAt == request.time
+        && updated.updatedAt == request.time
+        && changed.hasOnly(['status', 'stockRestored', 'cancelledAt', 'updatedAt'])
+        && catalogId is string
+        && productId is string
+        && exists(productPath)
+        && existsAfter(productPath)
+        && order.product.saleType == saleType
+        && saleType in ['stock', 'unique']
+        && productBefore.stockQuantity is int
+        && productAfter.stockQuantity is int
+        && productAfter.available == true
+        && productAfter.lastOrderId == orderId
+        && productAfter.diff(productBefore).affectedKeys().hasOnly([
+          'stockQuantity',
+          'available',
+          'lastOrderId'
+        ])
+        && (
+          saleType == 'unique'
+            ? productBefore.stockQuantity == 0
+              && productBefore.lastOrderId == orderId
+              && productAfter.stockQuantity == 1
+            : productAfter.stockQuantity == productBefore.stockQuantity + 1
+        );
+    }
+
     match /catalogs/{catalogId} {
-      allow get, list: if signedIn()
+      allow get: if resource.data.published == true
+        || (signedIn()
+        && (
+          resource.data.isGeneral == true
+          || resource.data.ownerUid == request.auth.uid
+          || request.auth.uid in resource.data.coOwnerUids
+        ));
+      allow list: if signedIn()
         && (
           resource.data.isGeneral == true
           || resource.data.ownerUid == request.auth.uid
@@ -52,8 +281,8 @@ service cloud.firestore {
       allow delete: if signedIn() && resource.data.ownerUid == request.auth.uid;
 
       match /products/{productId} {
-        allow read: if canViewCatalog(catalogId);
-        allow create, update: if canEditCatalog(catalogId)
+        allow read: if isPublishedCatalog(catalogId) || canViewCatalog(catalogId);
+        allow create: if canEditCatalog(catalogId)
           && request.resource.data.saleType in ['stock', 'unique']
           && request.resource.data.stockQuantity is int
           && request.resource.data.stockQuantity >= 0
@@ -62,6 +291,18 @@ service cloud.firestore {
             request.resource.data.saleType == 'stock'
             || request.resource.data.stockQuantity <= 1
           );
+        allow update: if (
+            canEditCatalog(catalogId)
+            && request.resource.data.saleType in ['stock', 'unique']
+            && request.resource.data.stockQuantity is int
+            && request.resource.data.stockQuantity >= 0
+            && request.resource.data.available == (request.resource.data.stockQuantity > 0)
+            && (
+              request.resource.data.saleType == 'stock'
+              || request.resource.data.stockQuantity <= 1
+            )
+          )
+          || validProductReservation(catalogId, productId);
         allow delete: if canEditCatalog(catalogId);
       }
     }
@@ -74,6 +315,29 @@ service cloud.firestore {
         && request.auth.token.email_verified == true
         && request.resource.data.email == request.auth.token.email
         && request.resource.data.email is string;
+      allow update, delete: if false;
+    }
+
+    match /orders/{orderId} {
+      allow create: if validOrderCreate(orderId);
+      allow get, list: if signedIn()
+        && resource.data.catalogId is string
+        && canManageOrders(resource.data.catalogId);
+      allow update: if signedIn()
+        && resource.data.catalogId is string
+        && canManageOrders(resource.data.catalogId)
+        && (
+          validOrderTracking()
+          || validOrderConfirmation()
+          || validOrderCancellation(orderId)
+        );
+      allow delete: if false;
+    }
+
+    match /orderReceipts/{orderId} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if validReceiptCreate(orderId);
       allow update, delete: if false;
     }
 

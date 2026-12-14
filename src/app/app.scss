@@ -88,6 +88,7 @@
 .stat-positive { color: #6f936c; }
 
 .products-section { padding: 0 1px; }
+.catalog-sections { display: flex; flex-wrap: wrap; gap: 8px; margin: -14px 0 25px; }
 .section-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 15px; }
 .section-eyebrow { color: #87917f; font-size: 8px; }
 .section-heading h2 { display: flex; align-items: center; gap: 9px; margin: 7px 0 0; color: #303830; font-family: Georgia, serif; font-size: 22px; font-weight: 500; letter-spacing: -.4px; }

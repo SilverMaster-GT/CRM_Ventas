@@ -2,8 +2,8 @@ import { Injectable } from '@angular/core';
 import { environment } from '../environments/environment';
 
 const MAX_SOURCE_SIZE = 15 * 1024 * 1024;
-const MAX_OUTPUT_SIZE = 500 * 1024;
-const MAX_IMAGE_DIMENSION = 1600;
+const MAX_OUTPUT_SIZE = 200 * 1024;
+const MAX_IMAGE_DIMENSION = 1280;
 
 interface CompressedImage {
   blob: Blob;
@@ -107,43 +107,51 @@ export class ImageStorageService {
       const context = canvas.getContext('2d');
       if (!context) throw new Error('El navegador no pudo preparar la imagen.');
 
+      let hasSupportedFormat = false;
       for (const [type, extension] of [
         ['image/webp', 'webp'],
         ['image/jpeg', 'jpg'],
       ] as const) {
-        let bestBlob: Blob | null = null;
         let width = sourceWidth;
         let height = sourceHeight;
         let supported = true;
-        for (let resize = 0; resize < 7; resize++) {
+        for (let resize = 0; resize < 8; resize++) {
           canvas.width = width;
           canvas.height = height;
+          if (type === 'image/jpeg') {
+            context.fillStyle = '#fff';
+            context.fillRect(0, 0, width, height);
+          }
           context.drawImage(bitmap, 0, 0, width, height);
           let quality = 0.82;
-          while (quality >= 0.46) {
+          while (quality >= 0.62) {
             const blob = await this.canvasBlob(canvas, type, quality);
             if (blob.type !== type) {
               supported = false;
               break;
             }
-            if (!bestBlob || blob.size < bestBlob.size) bestBlob = blob;
+            hasSupportedFormat = true;
             if (blob.size <= MAX_OUTPUT_SIZE) {
               return { blob, extension };
             }
-            quality = Math.round((quality - 0.12) * 100) / 100;
+            quality = Math.round((quality - 0.1) * 100) / 100;
           }
-          if (!supported || width <= 320) break;
-          width = Math.max(320, Math.round(width * 0.82));
-          height = Math.max(1, Math.round(sourceHeight * (width / sourceWidth)));
+          if (!supported || Math.max(width, height) <= 320) break;
+          const resizeScale =
+            Math.max(width, height) * 0.82 < 320
+              ? 320 / Math.max(width, height)
+              : 0.82;
+          width = Math.max(1, Math.round(width * resizeScale));
+          height = Math.max(1, Math.round(height * resizeScale));
         }
-        if (bestBlob && supported) return { blob: bestBlob, extension };
       }
 
-      canvas.width = sourceWidth;
-      canvas.height = sourceHeight;
-      context.drawImage(bitmap, 0, 0, sourceWidth, sourceHeight);
-      const png = await this.canvasBlob(canvas, 'image/png', 1);
-      return { blob: png, extension: 'png' };
+      if (!hasSupportedFormat) {
+        throw new Error('El navegador no pudo convertir la imagen a WebP o JPEG.');
+      }
+      throw new Error(
+        'La imagen sigue pesando más de 200 KB después de optimizarla. Prueba con una imagen menos detallada o de menor resolución.',
+      );
     } finally {
       bitmap.close();
     }
