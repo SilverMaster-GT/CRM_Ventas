@@ -9,13 +9,52 @@
     </button>
   </div>
 
+  <nav class="order-categories" aria-label="Categorías de pedidos">
+    <button
+      class="order-category"
+      type="button"
+      [class.active]="selectedCategory === 'pending'"
+      [attr.aria-pressed]="selectedCategory === 'pending'"
+      (click)="selectedCategory = 'pending'"
+    >
+      Pendientes <span>{{ pendingOrders.length }}</span>
+    </button>
+    <button
+      class="order-category"
+      type="button"
+      [class.active]="selectedCategory === 'shipped'"
+      [attr.aria-pressed]="selectedCategory === 'shipped'"
+      (click)="selectedCategory = 'shipped'"
+    >
+      Enviados <span>{{ shippedOrders.length }}</span>
+    </button>
+    <button
+      class="order-category"
+      type="button"
+      [class.active]="selectedCategory === 'completed'"
+      [attr.aria-pressed]="selectedCategory === 'completed'"
+      (click)="selectedCategory = 'completed'"
+    >
+      Completos <span>{{ completedOrders.length }}</span>
+    </button>
+    <button
+      class="order-category"
+      type="button"
+      [class.active]="selectedCategory === 'cancelled'"
+      [attr.aria-pressed]="selectedCategory === 'cancelled'"
+      (click)="selectedCategory = 'cancelled'"
+    >
+      Cancelados <span>{{ cancelledOrders.length }}</span>
+    </button>
+  </nav>
+
   @if (loading && !orders.length) {
     <div class="empty-state orders-empty-state" role="status">
       <span class="loading-pulse">Cargando pedidos…</span>
     </div>
-  } @else if (orders.length) {
+  } @else if (filteredOrders.length) {
     <div class="order-list">
-      @for (order of orders; track trackOrder($index, order)) {
+      @for (order of filteredOrders; track trackOrder($index, order)) {
         <article class="order-card">
           <header class="order-card-header">
             <div>
@@ -78,7 +117,7 @@
                     [attr.aria-label]="'Estado de envío para ' + order.product.name"
                   >
                     <option value="not_started">Sin preparar</option>
-                    <option value="preparing">Preparando</option>
+                    <option value="preparing">Preparados</option>
                     <option value="shipped">Enviado</option>
                     <option value="delivered">Entregado</option>
                   </select>
@@ -143,8 +182,10 @@
   } @else {
     <div class="empty-state orders-empty-state">
       <span class="empty-icon">▤</span>
-      <h3>Aún no hay pedidos</h3>
-      <p>Los pedidos realizados desde la app de catálogo aparecerán aquí.</p>
+      <h3>{{ emptyCategoryMessage }}</h3>
+      @if (!orders.length) {
+        <p>Los pedidos realizados desde la app de catálogo aparecerán aquí.</p>
+      }
     </div>
   }
 </section>

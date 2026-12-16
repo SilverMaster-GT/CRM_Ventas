@@ -6,9 +6,9 @@
 } @else if (!currentUser()) {
   <main class="login-page">
     <section class="login-card">
-      <a class="brand login-brand" href="#" aria-label="Café de Barrio, inicio">
-        <span class="brand-mark">cb</span>
-        <span class="brand-name">café de barrio</span>
+      <a class="brand login-brand" href="#" aria-label="Cataloga, inicio">
+        <span class="brand-mark">crm</span>
+        <span class="brand-name">Cataloga</span>
       </a>
       <div class="login-copy">
         <span class="eyebrow">ESPACIO DE TRABAJO</span>
@@ -58,17 +58,17 @@
     <aside class="login-image">
       <div class="login-image-overlay"></div>
       <div class="login-image-caption">
-        <span class="eyebrow">HECHO CON CALMA, SERVIDO CON AMOR</span>
-        <p>Un buen café siempre<br />encuentra su momento.</p>
+        <span class="eyebrow">HECHO CON CALMA, CREADO CON AMOR</span>
+        <p>Un buen producto siempre<br />encuentra su momento.</p>
       </div>
     </aside>
   </main>
 } @else {
   <div class="app-shell">
     <aside class="sidebar">
-      <a class="brand sidebar-brand" href="#" aria-label="Café de Barrio">
-        <span class="brand-mark">cb</span>
-        <span class="brand-name">café de barrio</span>
+      <a class="brand sidebar-brand" href="#" aria-label="Cataloga">
+        <span class="brand-mark">crm</span>
+        <span class="brand-name">Cataloga</span>
       </a>
       <div class="workspace-label">TUS CATÁLOGOS</div>
       <nav class="main-nav" aria-label="Navegación principal">
@@ -318,7 +318,7 @@
           }
           <footer class="page-footer">
             <span>Mostrando {{ filteredProducts.length }} de {{ products().length }} productos</span>
-            <span>Hecho con <span class="footer-heart">♥</span> para Café de Barrio</span>
+            <span>Hecho con <span class="footer-heart">♥</span> para Tiendas de Barrio</span>
           </footer>
         </section>
         } @else if (canManageOrders()) {

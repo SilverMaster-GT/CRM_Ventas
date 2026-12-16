@@ -141,13 +141,7 @@ describe('App', () => {
 
   it('should display and save owner-only order follow-up', async () => {
     const fixture = TestBed.createComponent(App);
-    await loadDashboard(fixture);
-    const app = fixture.componentInstance;
-    await app.openOrders();
-    fixture.detectChanges();
-    const [ordersBlock] = await fixture.getDeferBlocks();
-    await ordersBlock.render(DeferBlockState.Complete);
-    fixture.detectChanges();
+    const app = await openOrdersPanel(fixture);
 
     const compiled = fixture.nativeElement as HTMLElement;
     expect(compiled.querySelector('.order-card')?.textContent).toContain('Cliente de prueba');
@@ -169,6 +163,74 @@ describe('App', () => {
     await app.saveOrderTracking(app.orders()[0]);
     expect(orders[0].contacted).toBe(true);
     expect(orders[0].notes).toBe('Cliente confirmó dirección');
+  });
+
+  it('should separate orders by shipping stage and show cancelled orders separately', async () => {
+    orders = [
+      { ...initialOrder, id: 'sin-preparar', product: { ...initialOrder.product, name: 'Sin preparar' } },
+      {
+        ...initialOrder,
+        id: 'preparado',
+        status: 'confirmed',
+        shippingStatus: 'preparing',
+        product: { ...initialOrder.product, name: 'Preparado' },
+      },
+      {
+        ...initialOrder,
+        id: 'enviado',
+        status: 'confirmed',
+        shippingStatus: 'shipped',
+        product: { ...initialOrder.product, name: 'Enviado' },
+      },
+      {
+        ...initialOrder,
+        id: 'completo',
+        status: 'confirmed',
+        shippingStatus: 'delivered',
+        product: { ...initialOrder.product, name: 'Completo' },
+      },
+      {
+        ...initialOrder,
+        id: 'cancelado',
+        status: 'cancelled',
+        product: { ...initialOrder.product, name: 'Cancelado' },
+      },
+    ];
+    const fixture = TestBed.createComponent(App);
+    await openOrdersPanel(fixture);
+    const compiled = fixture.nativeElement as HTMLElement;
+    const categories = compiled.querySelectorAll<HTMLButtonElement>('.order-category');
+
+    expect(categories[0].getAttribute('aria-pressed')).toBe('true');
+    expect(categories[0].textContent).toContain('2');
+    expect(categories[1].textContent).toContain('1');
+    expect(categories[2].textContent).toContain('1');
+    expect(categories[3].textContent).toContain('1');
+    expect(compiled.querySelectorAll('.order-card').length).toBe(2);
+    expect(compiled.querySelector('.order-card')?.textContent).toContain('Sin preparar');
+    expect(
+      Array.from(compiled.querySelectorAll('.order-card'))
+        .map((card) => card.textContent)
+        .join(' '),
+    ).not.toContain('Cancelado');
+
+    categories[1].click();
+    fixture.detectChanges();
+    expect(categories[1].getAttribute('aria-pressed')).toBe('true');
+    expect(compiled.querySelectorAll('.order-card').length).toBe(1);
+    expect(compiled.querySelector('.order-card')?.textContent).toContain('Enviado');
+
+    categories[2].click();
+    fixture.detectChanges();
+    expect(compiled.querySelectorAll('.order-card').length).toBe(1);
+    expect(compiled.querySelector('.order-card')?.textContent).toContain('Completo');
+    expect(compiled.querySelector('.order-card')?.textContent).not.toContain('Cancelado');
+
+    categories[3].click();
+    fixture.detectChanges();
+    expect(categories[3].getAttribute('aria-pressed')).toBe('true');
+    expect(compiled.querySelectorAll('.order-card').length).toBe(1);
+    expect(compiled.querySelector('.order-card')?.textContent).toContain('Cancelado');
   });
 
   it('should render the Firebase-backed catalog dashboard', async () => {
@@ -294,4 +356,15 @@ async function loadDashboard(fixture: ComponentFixture<App>): Promise<void> {
   fixture.componentInstance.currentUser.set(testUser);
   await fixture.componentInstance.refreshCatalogs();
   fixture.detectChanges();
+}
+
+async function openOrdersPanel(fixture: ComponentFixture<App>): Promise<App> {
+  await loadDashboard(fixture);
+  const app = fixture.componentInstance;
+  await app.openOrders();
+  fixture.detectChanges();
+  const [ordersBlock] = await fixture.getDeferBlocks();
+  await ordersBlock.render(DeferBlockState.Complete);
+  fixture.detectChanges();
+  return app;
 }
